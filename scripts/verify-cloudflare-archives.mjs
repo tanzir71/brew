@@ -173,6 +173,8 @@ try {
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const origin = 'http://127.0.0.1:' + server.address().port;
   for (const name of ['chromium', 'firefox']) {
+    if (process.env.BREW_BROWSER_TEST_BROWSER && process.env.BREW_BROWSER_TEST_BROWSER !== name)
+      continue;
     const tables = (
       await env.DB.prepare("SELECT name FROM sqlite_schema WHERE type='table'").all()
     ).results
@@ -205,15 +207,16 @@ try {
     const beforeEpoch = (await env.DB.prepare('SELECT epoch FROM __brew_library_identity').first())
       .epoch;
     const browser = await { chromium, firefox }[name].launch(browserLaunchOptions(name));
-    let page;
+    let page, context;
     const errors = [],
       consoleErrors = [],
       requestFailures = [];
     try {
-      const context = await browser.newContext({
+      context = await browser.newContext({
         viewport: { width: 1440, height: 1000 },
         acceptDownloads: true,
       });
+      await context.tracing.start({ screenshots: true, snapshots: true, sources: true });
       context.on('request', (request) => {
         const url = new URL(request.url());
         if (['http:', 'https:'].includes(url.protocol) && url.origin !== origin)
@@ -233,18 +236,29 @@ try {
       await expect(exported).toBeEnabled();
       await page.evaluate(() => {
         window.__archiveExportEvents = [];
+        const original = document.querySelector('[data-brew-action="export-library"]');
         for (const type of ['pointerdown', 'pointerup', 'click'])
           document.addEventListener(
             type,
             (event) => {
               const button = event.target?.closest?.('button');
-              if (button)
+              if (button || window.__archiveExportEvents.length)
                 window.__archiveExportEvents.push({
                   type,
-                  text: button.textContent,
-                  disabled: button.disabled,
+                  text: button?.textContent,
+                  target: event.target?.tagName,
+                  x: event.clientX,
+                  y: event.clientY,
+                  scrollY: window.scrollY,
+                  at: performance.now(),
+                  originalConnected: original?.isConnected,
+                  currentRect: document
+                    .querySelector('[data-brew-action="export-library"]')
+                    ?.getBoundingClientRect()
+                    .toJSON(),
+                  disabled: button?.disabled,
                   fonts: document.fonts.status,
-                  rect: button.getBoundingClientRect().toJSON(),
+                  rect: button?.getBoundingClientRect().toJSON(),
                 });
             },
             true,
@@ -525,7 +539,6 @@ try {
       await SwaggerParser.validate(spec);
       assert(spec.paths['/api/archive/staged/{id}/confirm']);
       assert.deepEqual(errors, []);
-      await context.close();
       const report = {
         name,
         checks: [
@@ -556,6 +569,8 @@ try {
                 (node) => node.textContent,
               ),
               transfer: document.querySelector('#library-transfer')?.textContent,
+              scrollY: window.scrollY,
+              viewport: { width: window.innerWidth, height: window.innerHeight },
             }));
             await writeFile(
               path.join(output, name + '-failure.json'),
@@ -573,6 +588,10 @@ try {
       }
       throw error;
     } finally {
+      if (context)
+        await context.tracing
+          .stop({ path: path.join(output, name + '-trace.zip') })
+          .catch((error) => failures.push('Trace capture: ' + String(error)));
       await browser.close();
     }
   }

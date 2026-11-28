@@ -78,6 +78,206 @@ async function instance(clientState?: ArchiveClientState) {
     },
   };
 }
+for (const choice of ['imported', 'preferences'] as const)
+  test(`a separate profile adopts ${choice} browser data without stale IDs or losing its recovery copy`, async ({
+    page,
+  }) => {
+    const incoming: ArchiveClientState = {
+      version: 1,
+      entries: [
+        [
+          'local',
+          'brew:saved-searches',
+          '[{"id":"source","name":"Imported search","query":"feed:1 imported"}]',
+        ],
+        ['local', 'brew:theme', 'dark'],
+        ['local', 'brew:density:feed:1', 'title'],
+        ['local', 'brew:reading-prefs', '{"font":"sans","future":"imported"}'],
+      ],
+    };
+    const f = await instance(incoming);
+    const profile = await page.context().browser()!.newContext();
+    try {
+      const other = await profile.newPage();
+      await other.addInitScript(() => {
+        const put = IDBObjectStore.prototype.put;
+        IDBObjectStore.prototype.put = function (...args) {
+          if (localStorage.getItem('fail-profile-backup') === 'yes')
+            throw new DOMException('Injected browser recovery quota failure', 'QuotaExceededError');
+          return put.apply(this, args);
+        };
+        const write = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (key, value) {
+          if (
+            this === localStorage &&
+            key === 'brew:saved-searches' &&
+            sessionStorage.getItem('fail-profile-apply') === 'yes'
+          ) {
+            write.call(sessionStorage, 'fail-profile-apply', 'consumed');
+            throw new DOMException(
+              'Injected profile application quota failure',
+              'QuotaExceededError',
+            );
+          }
+          return write.call(this, key, value);
+        };
+      });
+      await other.goto(f.origin + '/settings/runs');
+      await expect(other.getByRole('button', { name: 'Import', exact: true })).toBeEnabled();
+      const oldEpoch = await other.evaluate(() => localStorage.getItem('brew:client-library'));
+      expect(oldEpoch).toMatch(/^[a-f0-9]{32}$/);
+      const oldSearch = JSON.stringify([
+        { id: 'old', name: 'Previous profile search', query: 'feed:1 old\0 λ😀 ' + '\ud800' },
+      ]);
+      const session = JSON.stringify({
+        search: { id: 'old-deleted', name: 'Deleted here', query: 'old private' },
+        index: 0,
+        expiresAt: Date.now() + 86400000,
+      });
+      const before = [
+        ['brew:saved-searches', oldSearch],
+        ['brew:theme', 'light'],
+        ['brew:reading-prefs', '{"font":"serif","future":"keep raw"}'],
+        ['brew:density:feed:1', 'card'],
+        ['brew:last-brew', '1'],
+        ['brew:last-export', '2026-11-01T00:00:00.000Z'],
+      ];
+      await other.evaluate(
+        ({ before, session }) => {
+          for (const [key, value] of before) localStorage.setItem(key!, value!);
+          sessionStorage.setItem('brew:saved-search-undo', session);
+          localStorage.setItem('brew:relay-token', 'private-profile-token');
+          localStorage.setItem('unrelated', 'keep unrelated');
+        },
+        { before, session },
+      );
+      await page.goto(f.origin + '/settings/runs');
+      await page.getByRole('button', { name: 'Import', exact: true }).click();
+      await page.getByLabel('Brew archive', { exact: true }).setInputFiles({
+        name: 'profile.brew',
+        mimeType: 'application/vnd.brew+zip',
+        buffer: f.bytes,
+      });
+      await expect(page.getByRole('table', { name: 'Library replacement review' })).toBeVisible();
+      await page.getByRole('button', { name: 'Replace my library', exact: true }).click();
+      const result = page.getByRole('region', { name: 'Library transfer result', exact: true });
+      await expect(result.getByRole('button', { name: 'Undo import', exact: true })).toBeEnabled();
+      if (choice === 'preferences') {
+        await other.route('**/api/capabilities', (route) =>
+          route.fulfill({ status: 503, json: { error: 'Injected capability failure' } }),
+        );
+        await other.reload();
+        await expect(
+          other.getByRole('heading', { name: 'Could not open Brew', exact: true }),
+        ).toBeVisible();
+        await expect(other.getByRole('button', { name: 'Import', exact: true })).toHaveCount(0);
+        expect(await other.evaluate(() => localStorage.getItem('brew:saved-searches'))).toBe(
+          oldSearch,
+        );
+        await other.unroute('**/api/capabilities');
+        await other.getByRole('button', { name: 'Try again', exact: true }).click();
+      } else await other.reload();
+      await expect(
+        other.getByRole('heading', { name: 'This library has changed', exact: true }),
+      ).toBeVisible();
+      expect(await other.evaluate(() => localStorage.getItem('brew:saved-searches'))).toBe(
+        oldSearch,
+      );
+      await expect(other.getByRole('button', { name: 'Import', exact: true })).toHaveCount(0);
+      expect(
+        (await new AxeBuilder({ page: other }).analyze()).violations.filter((item) =>
+          ['serious', 'critical'].includes(item.impact ?? ''),
+        ),
+      ).toEqual([]);
+      const adopt = other.getByRole('button', {
+        name: choice === 'imported' ? 'Use imported browser data' : 'Keep my display preferences',
+        exact: true,
+      });
+      if (choice === 'preferences') {
+        await other.evaluate(() => localStorage.setItem('fail-profile-backup', 'yes'));
+        await adopt.click();
+        await expect(other.getByRole('alert')).toContainText(
+          'Injected browser recovery quota failure',
+        );
+        expect(
+          await other.evaluate(() => [
+            localStorage.getItem('brew:client-library'),
+            localStorage.getItem('brew:saved-searches'),
+            localStorage.getItem('brew:client-transfer'),
+          ]),
+        ).toEqual([oldEpoch, oldSearch, null]);
+        await other.evaluate(() => localStorage.removeItem('fail-profile-backup'));
+      } else {
+        await other.evaluate(() => sessionStorage.setItem('fail-profile-apply', 'yes'));
+      }
+      await adopt.click();
+      if (choice === 'imported') {
+        await expect(other.getByRole('alert')).toContainText('previous browser data was restored');
+        expect(
+          await other.evaluate(
+            () => JSON.parse(localStorage.getItem('brew:client-transfer')!).kind,
+          ),
+        ).toBe('adopt');
+        await other.reload();
+      }
+      await expect(other.getByRole('button', { name: 'Import', exact: true })).toBeEnabled();
+      const applied = await other.evaluate(() => ({
+        epoch: localStorage.getItem('brew:client-library'),
+        theme: localStorage.getItem('brew:theme'),
+        searches: localStorage.getItem('brew:saved-searches'),
+        reading: localStorage.getItem('brew:reading-prefs'),
+        density: localStorage.getItem('brew:density:feed:1'),
+        lastBrew: localStorage.getItem('brew:last-brew'),
+        lastExport: localStorage.getItem('brew:last-export'),
+        session: sessionStorage.getItem('brew:saved-search-undo'),
+        token: localStorage.getItem('brew:relay-token'),
+        unrelated: localStorage.getItem('unrelated'),
+        intent: localStorage.getItem('brew:client-transfer'),
+      }));
+      expect(applied.epoch).toMatch(/^[a-f0-9]{32}$/);
+      expect(applied.epoch).not.toBe(oldEpoch);
+      expect(applied).toMatchObject({
+        theme: choice === 'imported' ? 'dark' : 'light',
+        searches: choice === 'imported' ? incoming.entries[0]![2] : null,
+        reading: choice === 'imported' ? incoming.entries[3]![2] : before[2]![1],
+        density: choice === 'imported' ? 'title' : null,
+        lastBrew: null,
+        lastExport: null,
+        session: null,
+        token: 'private-profile-token',
+        unrelated: 'keep unrelated',
+        intent: null,
+      });
+      const [download] = await Promise.all([
+        other.waitForEvent('download'),
+        other.getByRole('button', { name: 'Download previous browser data', exact: true }).click(),
+      ]);
+      const chunks: Buffer[] = [];
+      for await (const chunk of (await download.createReadStream())!) chunks.push(chunk);
+      const backup = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      expect(backup).toMatchObject({ format: 'brew-browser-recovery', version: 1 });
+      expect(backup.copies).toHaveLength(1);
+      expect(backup.copies[0]).toMatchObject({ previousEpoch: oldEpoch, epoch: applied.epoch });
+      for (const [key, value] of before)
+        expect(backup.copies[0].before.entries).toContainEqual(['local', key, value]);
+      expect(backup.copies[0].before.entries).toContainEqual([
+        'session',
+        'brew:saved-search-undo',
+        session,
+      ]);
+      expect(JSON.stringify(backup)).not.toContain('private-profile-token');
+      expect(JSON.stringify(backup)).not.toContain('keep unrelated');
+      await other.reload();
+      await expect(other.getByRole('button', { name: 'Import', exact: true })).toBeEnabled();
+      // Profile adoption does not replace SQL or consume the original import's Undo.
+      await expect(result.getByRole('button', { name: 'Undo import', exact: true })).toBeEnabled();
+      const response = await page.request.get(f.origin + '/api/articles/42');
+      expect(await response.json()).toMatchObject({ title: 'Imported story' });
+    } finally {
+      await profile.close();
+      await f.close();
+    }
+  });
 for (const theme of ['light', 'dark'] as const)
   test(`real Node archive review, Cancel, download, replacement and reload Undo work in ${theme}`, async ({
     page,

@@ -24,6 +24,14 @@ import {
   transferTab,
   type ClientTransferIntent,
 } from './intent';
+import {
+  bindClientLibrary,
+  readClientLibrary,
+  readProfileRecovery,
+  saveProfileRecovery,
+  profilePreferences,
+  downloadProfileRecovery,
+} from './profile';
 
 let running: Promise<void> | undefined;
 const stores = () => ({ local: localStorage, session: sessionStorage });
@@ -167,10 +175,21 @@ async function mutateReceipt(
 async function recover() {
   let intent = readClientIntent();
   if (!intent) return;
+  if (intent.kind === 'adopt') {
+    const saved = await readProfileRecovery(intent.id);
+    if (saved.epoch !== intent.epoch)
+      throw new Error('The browser recovery copy has a different library identity.');
+    await checkProfileEpoch(saved.epoch);
+    applyClientState(stores(), saved.after, true);
+    await checkProfileEpoch(saved.epoch);
+    bindClientLibrary(saved.epoch);
+    finish();
+    return;
+  }
   intent = await prepare(intent);
   const receipt = await mutateReceipt(
     intent,
-    intent.kind,
+    intent.kind === 'confirm' ? 'confirm' : 'undo',
     intent.kind === 'confirm'
       ? { confirm: true, client: { before: intent.before, incoming: intent.incoming } }
       : { currentClientState: intent.current },
@@ -214,7 +233,71 @@ async function recover() {
   const acknowledged = await mutateReceipt(intent, 'acknowledge', { applied: intent.applied });
   if (acknowledged.clientState?.pending || acknowledged.restartRequired)
     throw new Error('The transfer still needs recovery. Keep this page open and retry.');
+  bindClientLibrary(receipt.clientState.epoch);
   finish();
+}
+async function checkProfileEpoch(epoch: string) {
+  // Cloudflare's public health check deliberately does not open a library.
+  const response = await fetch('/api/capabilities', { cache: 'no-store' });
+  if (!response.ok || response.headers.get('x-brew-library-epoch') !== epoch)
+    throw new Error(
+      'The library changed again. Keep recovery open and return to the browser-data choice.',
+    );
+}
+/** First association does not alter data; later associations require a durable local backup and a choice. */
+export async function checkClientProfile(epoch: string, receipt: ArchiveReceipt | null) {
+  let needsChoice = false;
+  await exclusive(async () => {
+    if (readClientIntent()) return;
+    await checkProfileEpoch(epoch);
+    const previous = readClientLibrary();
+    needsChoice = previous !== epoch && (previous !== null || receipt !== null);
+    if (!needsChoice) bindClientLibrary(epoch);
+  });
+  return needsChoice;
+}
+export function adoptClientProfile(
+  base: ClientTransferIntent['base'],
+  epoch: string,
+  receipt: ArchiveReceipt | null,
+  useImported: boolean,
+) {
+  return exclusive(async () => {
+    if (readClientIntent()) throw new Error('Finish the pending library transfer first.');
+    await checkProfileEpoch(epoch);
+    const before = captureClientState(stores(), true);
+    let after = profilePreferences(before);
+    if (useImported) {
+      if (
+        !receipt?.clientState ||
+        receipt.clientState.pending ||
+        receipt.clientState.epoch !== epoch
+      )
+        throw new Error('The imported browser data is unavailable. Retry checking the library.');
+      const source = await readClientState(
+        archiveClientStatePort,
+        receipt.clientState.ref,
+        receipt.status === 'undone',
+      );
+      // Session Undo is specific to the browser that performed the original transfer.
+      after = archiveClientState({
+        version: 1,
+        entries: source.entries.filter(([scope]) => scope === 'local'),
+      });
+    }
+    const id = clientNonce();
+    await saveProfileRecovery({
+      id,
+      createdAt: new Date().toISOString(),
+      previousEpoch: readClientLibrary(),
+      epoch,
+      before,
+      after,
+    });
+    await checkProfileEpoch(epoch);
+    saveClientIntent({ version: 1, base, id, kind: 'adopt', tab: transferTab(), epoch });
+    await recover();
+  });
 }
 export const recoverClientTransfer = (seed?: ClientTransferIntent) =>
   exclusive(async () => {
@@ -307,6 +390,15 @@ export function cancelClientTransfer() {
   return exclusive(async () => {
     const intent = readClientIntent();
     if (!intent) throw new Error('Finish restoring the previous library before leaving recovery.');
+    if (intent.kind === 'adopt') {
+      const saved = await readProfileRecovery(intent.id);
+      applyClientState(stores(), saved.before, true);
+      // Keep the previous binding so reopening asks again instead of admitting stale IDs.
+      if (saved.previousEpoch) bindClientLibrary(saved.previousEpoch);
+      else localStorage.removeItem('brew:client-library');
+      finish();
+      return;
+    }
     // A successful transactional cancellation prevents an in-flight confirmation from later committing.
     await archiveRequest(
       `${intent.base}/${intent.id}${intent.kind === 'undo' ? '?currentClientState=' + intent.current : ''}`,
@@ -319,6 +411,7 @@ export async function downloadPendingPrevious(seed?: ClientTransferIntent) {
   let intent: ClientTransferIntent | null = seed ?? null;
   if (!intent) intent = readClientIntent();
   if (!intent) return;
+  if (intent.kind === 'adopt') return downloadProfileRecovery();
   let blob: Blob;
   if (intent.base === '/api/archive/staged') {
     const { previousStagedArchive } = await import('./staged');

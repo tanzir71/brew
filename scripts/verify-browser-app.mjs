@@ -480,7 +480,10 @@ try {
           return response;
         };
       });
-      await archiveDialog.getByRole('button', { name: 'Replace my library', exact: true }).click();
+      await Promise.all([
+        page.waitForEvent('load'),
+        archiveDialog.getByRole('button', { name: 'Replace my library', exact: true }).click(),
+      ]);
       const transferResult = page.getByRole('region', {
         name: 'Library transfer result',
         exact: true,
@@ -565,14 +568,20 @@ try {
         page.getByRole('heading', { name: 'Finishing library transfer', exact: true }),
       ).toBeVisible();
       assert(await page.evaluate(() => localStorage.getItem('brew:client-transfer')));
+      // The manual reload resumes recovery, then its acknowledgement reopens Brew once more.
+      const recoveredReload = page.waitForEvent('load').then(() => page.waitForEvent('load'));
       await page.reload();
+      await recoveredReload;
       await expect(
         transferResult.getByRole('button', { name: 'Undo import', exact: true }),
       ).toBeVisible();
       const recoveredReceipt = await api(page, '/api/archive/recent');
       assert.equal(recoveredReceipt.value.clientState.pending, false);
       assert.equal(await page.evaluate(() => localStorage.getItem('brew:client-transfer')), null);
-      await transferResult.getByRole('button', { name: 'Undo import', exact: true }).click();
+      await Promise.all([
+        page.waitForEvent('load'),
+        transferResult.getByRole('button', { name: 'Undo import', exact: true }).click(),
+      ]);
       await expect(transferResult).toContainText('Library import undone.');
       assert.equal(
         await page.evaluate(() => sessionStorage.getItem('brew:saved-search-undo')),

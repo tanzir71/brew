@@ -6,7 +6,7 @@ export interface ClientTransferIntent {
   version: 1;
   base: '/api/archive' | '/api/archive/staged';
   id: string;
-  kind: 'confirm' | 'undo';
+  kind: 'confirm' | 'undo' | 'adopt';
   tab: string;
   epoch?: string;
   before?: string;
@@ -45,12 +45,13 @@ export function readClientIntent(
     !['/api/archive', '/api/archive/staged'].includes(value.base) ||
     !validId(value.id) ||
     !validId(value.tab) ||
-    !['confirm', 'undo'].includes(value.kind) ||
+    !['confirm', 'undo', 'adopt'].includes(value.kind) ||
     [value.before, value.incoming, value.current, value.applied, value.epoch].some(
       (id) => id !== undefined && !validId(id),
     ) ||
     (value.kind === 'confirm' && (!value.before || !value.incoming)) ||
-    (value.kind === 'undo' && !value.current)
+    (value.kind === 'undo' && !value.current) ||
+    (value.kind === 'adopt' && !value.epoch)
   )
     throw new Error(
       'The saved library-transfer details are invalid. Keep this browser data and retry recovery.',

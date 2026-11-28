@@ -200,3 +200,23 @@ node scripts/verify-browser-archives.mjs
 The check uses an isolated HTTP origin, actual dedicated workers and both
 OPFS and IndexedDB. It writes its private test artifacts under
 `test-results/browser-archives`; do not publish them.
+
+### Browser-profile association
+
+The frontend binds its browser values to the epoch reported with capabilities.
+The importing profile binds only after exact client-state acknowledgement. A
+different profile waits while server recovery is pending, then makes an explicit
+choice before library views/tools mount: apply the imported portable local values,
+or keep global display preferences and clear saved searches, densities, last Brew,
+last export and session Undo. Never adopt another profile's session recovery data.
+The shared library and its receipt are unchanged by this choice.
+
+Application uses the same origin lock, generation fence and durable intent gate.
+Before intent/application, a strict IndexedDB transaction commits a verified exact
+before/after recovery copy on that device. An interrupted local application can
+resume without rereading the server snapshot. Check the current server epoch
+before and after application; bind only the verified epoch before clearing the
+intent. If another replacement supersedes adoption, returning to the choice
+restores the saved before image and retains the old association. Recovery copies
+are retained locally and explicitly downloadable, not exported with a library.
+No new server table, migration, account or shared-profile acknowledgement is used.

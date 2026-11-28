@@ -15,12 +15,31 @@ const current = (): State => {
     };
   }
 };
+function hasLibraryBrowserData() {
+  try {
+    if (
+      ['brew:client-library', 'brew:saved-searches', 'brew:last-brew'].some(
+        (key) => localStorage.getItem(key) !== null,
+      )
+    )
+      return true;
+    for (let index = 0; index < localStorage.length; index++)
+      if (localStorage.key(index)?.startsWith('brew:density:')) return true;
+    return false;
+  } catch {
+    return true;
+  }
+}
 export function ClientTransferRecovery({ children }: { children: ReactNode }) {
   const [state, setState] = useState(current),
     [failure, setFailure] = useState(''),
     [busy, setBusy] = useState(false);
   const [remoteReceipt, setRemoteReceipt] = useState<ArchiveReceipt | null>(null);
+  const [profile, setProfile] = useState<{ epoch: string; receipt: ArchiveReceipt | null } | null>(
+    null,
+  );
   const capabilities = useCapabilities();
+  const [protectProfile] = useState(hasLibraryBrowserData);
   const [checked, setChecked] = useState(() => Boolean(state.intent)),
     [attempt, setAttempt] = useState(0);
   const protocol = capabilities.data?.libraryTransfer?.clientState;
@@ -30,12 +49,23 @@ export function ClientTransferRecovery({ children }: { children: ReactNode }) {
       : '/api/archive';
   const execute = useCallback(
     async (
-      action: 'retry' | 'undo' | 'cancel' | 'download',
+      action: 'retry' | 'undo' | 'cancel' | 'download' | 'imported' | 'preferences',
       loaded?: typeof import('../archive/recovery'),
     ) => {
       setBusy(true);
       if (action !== 'download') setFailure('');
       try {
+        if (action === 'imported' || action === 'preferences') {
+          if (!profile) return;
+          const recovery = loaded ?? (await import('../archive/recovery'));
+          await recovery.adoptClientProfile(
+            base,
+            profile.epoch,
+            profile.receipt,
+            action === 'imported',
+          );
+          return;
+        }
         if (action === 'retry' && !state.intent) {
           setState(current());
           setAttempt((value) => value + 1);
@@ -59,7 +89,7 @@ export function ClientTransferRecovery({ children }: { children: ReactNode }) {
         setBusy(false);
       }
     },
-    [state.intent, remoteReceipt, base],
+    [state.intent, remoteReceipt, profile, base],
   );
   useEffect(() => {
     if (state.intent || state.error || checked || capabilities.isPending || protocol !== 1) return;
@@ -78,6 +108,15 @@ export function ClientTransferRecovery({ children }: { children: ReactNode }) {
             'A library transfer is waiting in the browser that started it. Finish recovery there, then check again here. Your browser data has been kept.',
         });
       } else {
+        const epoch = capabilities.libraryEpoch;
+        if (!epoch)
+          throw new Error(
+            'Brew did not report its library identity. Retry checking the library before opening it.',
+          );
+        const { checkClientProfile } = await import('../archive/recovery');
+        const needsChoice = await checkClientProfile(epoch, receipt);
+        if (!active) return;
+        setProfile(needsChoice ? { epoch, receipt } : null);
         setRemoteReceipt(null);
         setState({ intent: null, error: '' });
       }
@@ -94,11 +133,24 @@ export function ClientTransferRecovery({ children }: { children: ReactNode }) {
     return () => {
       active = false;
     };
-  }, [protocol, base, checked, attempt, state.intent, state.error, capabilities.isPending]);
+  }, [
+    protocol,
+    base,
+    checked,
+    attempt,
+    state.intent,
+    state.error,
+    capabilities.isPending,
+    capabilities.libraryEpoch,
+  ]);
   useEffect(() => {
     const own = () => {
       const next = current();
       if (!next.intent && !next.error) return;
+      if (next.intent) {
+        setProfile(null);
+        setRemoteReceipt(null);
+      }
       setState(next);
     };
     const other = (event: StorageEvent) => {
@@ -139,7 +191,19 @@ export function ClientTransferRecovery({ children }: { children: ReactNode }) {
     };
   }, [intentKey, execute]);
   const ready = checked || (!capabilities.isPending && protocol !== 1);
-  if (ready && !state.intent && !state.error) return children;
+  if (!checked && protectProfile && capabilities.isError && !state.intent && !state.error)
+    return (
+      <main className="brew-transfer-recovery">
+        <Wordmark />
+        <h1>Could not open Brew</h1>
+        <p role="alert">
+          Brew could not check this library. Your browser data has been kept. Check the connection
+          and try again.
+        </p>
+        <Button onClick={() => void capabilities.refetch()}>Try again</Button>
+      </main>
+    );
+  if (ready && !state.intent && !state.error && !profile) return children;
   if (!ready && !state.intent && !state.error)
     return (
       <main role="status" className="brew-read-loading">
@@ -149,12 +213,45 @@ export function ClientTransferRecovery({ children }: { children: ReactNode }) {
   return (
     <main className="brew-transfer-recovery" aria-label="Library transfer recovery">
       <Wordmark />
-      <h1>{remoteReceipt ? 'Library transfer needs attention' : 'Finishing library transfer'}</h1>
+      <h1>
+        {profile
+          ? 'This library has changed'
+          : remoteReceipt
+            ? 'Library transfer needs attention'
+            : 'Finishing library transfer'}
+      </h1>
       <p role="status">
-        {remoteReceipt
-          ? 'Finish this transfer in its original browser before opening the library here.'
-          : 'Brew is restoring this browser’s saved searches and settings before opening the library.'}
+        {profile
+          ? 'Choose the browser data to use with this library. Brew saves a local recovery copy of your current browser data before changing it.'
+          : remoteReceipt
+            ? 'Finish this transfer in its original browser before opening the library here.'
+            : 'Brew is restoring this browser’s saved searches and settings before opening the library.'}
       </p>
+      {profile && (
+        <div>
+          {profile.receipt?.clientState && (
+            <Button
+              data-brew-action="adopt-imported-browser-data"
+              disabled={busy}
+              onClick={() => void execute('imported')}
+            >
+              Use imported browser data
+            </Button>
+          )}
+          <Button
+            data-brew-action="keep-browser-preferences"
+            variant="secondary"
+            disabled={busy}
+            onClick={() => void execute('preferences')}
+          >
+            Keep my display preferences
+          </Button>
+          <p>
+            Keeping display preferences clears saved searches and view settings tied to the previous
+            library. Earlier browser data remains available to download in Where Brew runs.
+          </p>
+        </div>
+      )}
       {(failure || state.error) && <p role="alert">{failure || state.error}</p>}
       {(failure || state.error) && (
         <div>
@@ -186,7 +283,11 @@ export function ClientTransferRecovery({ children }: { children: ReactNode }) {
               disabled={busy}
               onClick={() => void execute('cancel')}
             >
-              {state.intent.kind === 'undo' ? 'Keep current library' : 'Cancel import'}
+              {state.intent.kind === 'adopt'
+                ? 'Return to browser-data choice'
+                : state.intent.kind === 'undo'
+                  ? 'Keep current library'
+                  : 'Cancel import'}
             </Button>
           )}
           {(state.intent || remoteReceipt) && (
@@ -196,7 +297,9 @@ export function ClientTransferRecovery({ children }: { children: ReactNode }) {
               disabled={busy}
               onClick={() => void execute('download')}
             >
-              Download previous library
+              {state.intent?.kind === 'adopt'
+                ? 'Download previous browser data'
+                : 'Download previous library'}
             </Button>
           )}
         </div>

@@ -5,6 +5,7 @@ import { runAssets } from '../components/figmaAssets';
 import { Badge } from '../components/Badge';
 import { Button } from '../components/controls';
 import { ModalSheet } from '../components/Sheet';
+import { BrowserRecovery } from './BrowserRecovery';
 
 const rows = [
   ['feeds', 'Feeds'],
@@ -56,6 +57,7 @@ export function ArchiveTransfer({ capabilities }: { capabilities?: Capabilities 
               : 'No exports yet'}
         </span>
       </div>
+      <BrowserRecovery />
       {flow.error && !flow.open && (
         <div role="alert" className="source-error">
           <p>{flow.error}</p>

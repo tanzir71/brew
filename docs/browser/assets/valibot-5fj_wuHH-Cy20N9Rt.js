@@ -1,1 +1,0 @@
-import{a as e,i as t,r as n}from"./index-visVlp7Q.js";async function r(){try{let{toJsonSchema:n}=await e(async()=>{let{toJsonSchema:e}=await import(`./standard-json-ig2t0wRt.js`);return{toJsonSchema:e}},[],import.meta.url);return((e,r)=>n(e,{typeMode:t(r)??`input`,...r}))}catch{throw new n(`@valibot/to-json-schema`)}}export{r as default};

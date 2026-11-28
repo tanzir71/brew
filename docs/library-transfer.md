@@ -55,7 +55,21 @@ densities and last Brew; Undo restores their exact previous values.
 
 A different browser profile without the saved transfer intent waits for recovery
 in the original browser. It keeps its local data; it does not automatically adopt
-another profile's preference snapshot.
+another profile's preference snapshot. Once recovery completes, that profile
+chooses whether to use the imported saved searches and browser settings, or keep
+its display preferences and clear settings tied to the previous library. Session
+Undo is never copied from another profile. Existing profiles stay closed if Brew
+cannot verify the library before making this choice.
+
+Before changing a profile, Brew saves and verifies an exact browser-data recovery
+copy in this device's IndexedDB storage. An interrupted application resumes from
+that copy after reload. A failed backup leaves current data unchanged. Previous
+copies remain on this device and can be downloaded as JSON from **Where Brew
+runs → Download previous browser data**. They are separate from the shared SQL
+library and do not change its import or consume its Undo window. These local
+copies contain app-owned browser values, including that tab's session Undo, and
+exclude unrelated storage and credentials. Runtime library bindings and these
+recovery copies are excluded from portable .brew files.
 
 Node accepts uploads up to 256 MiB by default. To change the limit, set
 `BREW_ARCHIVE_MAX_UPLOAD_BYTES` to an integer from 512 to 4294967295 before
