@@ -8,7 +8,12 @@ import { nativeArchiveSql } from '../../targets/node/src/ports/archive.js';
 import { migrateSqlite } from './src/migrate.js';
 import { wasmArchiveSql } from './src/wasm-archive.js';
 import { ArchiveClientStateStore, clientStateSql } from './src/archive-client-state.js';
-import { encodeClientState, decodeClientState } from '../core/src/archive-client-state.js';
+import {
+  encodeClientState,
+  decodeClientState,
+  stageClientState,
+  readClientState,
+} from '../core/src/archive-client-state.js';
 import { archiveCellBytes } from '../core/src/archive-transfer.js';
 import { captureArchiveRows, type ArchiveSql } from './src/archive-sql.js';
 
@@ -60,6 +65,50 @@ function pieces(bytes: Uint8Array) {
   return result;
 }
 for (const kind of ['native', 'wasm'] as const) {
+  it(`${kind}: resumes a partially uploaded batch and verifies every existing prefix on retry`, async () => {
+    const f = fixture(kind);
+    try {
+      const state = {
+        version: 1 as const,
+        entries: [['local', 'brew:saved-searches', 'x'.repeat(300000)]] as [
+          'local',
+          string,
+          string,
+        ][],
+      };
+      const bytes = encodeClientState(state),
+        nonce = id(),
+        chunks = pieces(bytes);
+      await expect(
+        f
+          .store()
+          .begin(nonce, {
+            bytes: bytes.length,
+            entries: 1,
+            recovery: false,
+            expectedEpoch: '0'.repeat(32),
+          }),
+      ).rejects.toMatchObject({ status: 409 });
+      await f.store().begin(nonce, { bytes: bytes.length, entries: 1, recovery: false });
+      await f.store().put(nonce, 0, chunks.slice(0, 3));
+      await stageClientState(f.store(), nonce, state);
+      expect(await readClientState(f.store(), nonce)).toEqual(state);
+      const changed = {
+        version: 1 as const,
+        entries: [['local', 'brew:saved-searches', 'y' + 'x'.repeat(299999)]] as [
+          'local',
+          string,
+          string,
+        ][],
+      };
+      await expect(stageClientState(f.store(), nonce, changed)).rejects.toMatchObject({
+        status: 409,
+      });
+      expect(await readClientState(f.store(), nonce)).toEqual(state);
+    } finally {
+      f.close();
+    }
+  });
   it(`${kind}: stores full strings in bounded pieces, reopens progress, recovers retries and leaves personal data unchanged`, async () => {
     const f = fixture(kind);
     try {

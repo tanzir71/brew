@@ -22,6 +22,7 @@ import { usePageAlternates } from './hooks/usePageAlternates';
 import { useCapabilities } from './hooks/useCapabilities';
 import { composeJson } from './brew/useComposeDraft';
 import { agentPageHref } from './agentLocation';
+import { withClientStateWrite } from './archive/intent';
 const BrewCompose = lazy(() =>
   import('./brew/BrewCompose').then((module) => ({ default: module.BrewCompose })),
 );
@@ -30,7 +31,9 @@ const parsedId = (value: string | null | undefined) => {
   return Number.isSafeInteger(id) && id > 0 ? id : null;
 };
 function remember(id: number, issue?: number, compose = false) {
-  localStorage.setItem('brew:last-brew', String(id));
+  void withClientStateWrite(() => localStorage.setItem('brew:last-brew', String(id))).catch(() => {
+    /* The current route remains usable when optional last-Brew storage is unavailable. */
+  });
   window.history.replaceState(
     {},
     '',

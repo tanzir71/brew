@@ -26,6 +26,7 @@ export interface Capabilities {
     import: boolean;
     maxUploadBytes?: number;
     transport?: 'file' | 'staged';
+    clientState?: 1;
   };
 }
 
@@ -79,6 +80,7 @@ export function isCapabilities(value: unknown): value is Capabilities {
       (record(transfer) &&
         typeof transfer.export === 'boolean' &&
         typeof transfer.import === 'boolean' &&
+        (transfer.clientState === undefined || transfer.clientState === 1) &&
         (transfer.transport === undefined || oneOf(transfer.transport, ['file', 'staged'])) &&
         (transfer.maxUploadBytes === undefined ||
           (positive(transfer.maxUploadBytes) && Number.isSafeInteger(transfer.maxUploadBytes))))) &&

@@ -7,6 +7,8 @@ import {
   type SnapshotLayout,
 } from '@brew/core/archive-transfer';
 import { createBrowserArchive, inspectBrowserArchive } from '../../../db/src/archive-browser';
+import { readClientState, stageClientState } from '@brew/core/archive-client-state';
+import { clientStateHttpPort } from './client';
 
 const base = '/api/archive/staged';
 const nonce = () => crypto.randomUUID().replaceAll('-', '');
@@ -27,15 +29,23 @@ export async function reviewStagedArchive(
   file: File,
   preferences?: Record<string, string>,
   signal?: AbortSignal,
+  clientProtocol?: 1,
 ): Promise<ArchiveReview> {
   const inspection = await inspectBrowserArchive(new Uint8Array(await file.arrayBuffer()), signal),
     id = nonce();
   try {
+    const { clientState, ...manifest } = inspection.manifest;
+    const clientStateRef =
+      clientProtocol === 1 && clientState
+        ? await stageClientState(clientStateHttpPort(signal), nonce(), clientState)
+        : undefined;
     await write(
       '/upload',
       {
         id,
-        manifest: inspection.manifest,
+        manifest: clientProtocol === 1 ? manifest : inspection.manifest,
+        clientProtocol,
+        clientState: clientStateRef,
         preferences,
         counts: inspection.counts,
         sequences: inspection.rows.sequences.map((row) => [row.name, row.seq]),
@@ -186,9 +196,27 @@ async function buildFile(snapshot: ArchiveSnapshot, signal?: AbortSignal): Promi
     tables.push({ name: table.name, columns: table.columns.map((column) => column.name), rows });
   }
   const sequences = await request<Array<[string, number]>>(`/${snapshot.id}/sequences`, { signal });
+  const clientState = snapshot.clientState
+    ? await readClientState(
+        clientStateHttpPort(signal),
+        snapshot.clientState.ref,
+        snapshot.clientState.recovery,
+      )
+    : undefined;
   const bytes = await createBrowserArchive(
     { tables, sequences: sequences.map(([name, seq]) => ({ name, seq })) },
-    { createdAt: snapshot.createdAt, source: snapshot.source, preferences: snapshot.preferences },
+    {
+      createdAt: snapshot.createdAt,
+      source: snapshot.source,
+      ...(clientState
+        ? {
+            clientState: {
+              version: 1,
+              entries: clientState.entries.filter(([scope]) => scope === 'local'),
+            },
+          }
+        : { preferences: snapshot.preferences }),
+    },
     signal,
   );
   return new Blob([bytes], { type: 'application/vnd.brew+zip' });
@@ -196,9 +224,14 @@ async function buildFile(snapshot: ArchiveSnapshot, signal?: AbortSignal): Promi
 export async function exportStagedArchive(
   preferences?: Record<string, string>,
   signal?: AbortSignal,
+  stateRef?: string,
 ) {
   return buildFile(
-    await write<ArchiveSnapshot>('/export', { id: nonce(), preferences }, signal),
+    await write<ArchiveSnapshot>(
+      '/export',
+      { id: nonce(), preferences, clientState: stateRef },
+      signal,
+    ),
     signal,
   );
 }

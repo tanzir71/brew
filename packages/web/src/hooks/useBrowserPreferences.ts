@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
+import { withClientStateWrite } from '../archive/intent';
 import {
   preferenceDefaults,
   preferenceKeys,
+  preferenceOptions,
   readBrowserPreferences,
   saveBrowserPreference,
   type BrowserPreferences,
@@ -29,6 +31,9 @@ export function useBrowserPreferences() {
   });
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [pending, setPending] = useState<
+    Partial<Record<Preference, { token: symbol; value: string }>>
+  >({});
   const refresh = useCallback(() => {
     try {
       setState({ values: readBrowserPreferences(localStorage), readError: '' });
@@ -50,20 +55,44 @@ export function useBrowserPreferences() {
       window.removeEventListener(changed, refresh);
     };
   }, [refresh]);
-  const save = (key: Preference, value: string, label: string): boolean => {
+  const save = async (key: Preference, value: string, label: string): Promise<boolean> => {
     setError('');
     setMessage('');
+    const token = Symbol();
     try {
-      saveBrowserPreference(localStorage, key, value);
+      if (!(preferenceOptions[key] as readonly string[]).includes(value))
+        throw new Error('Choose a valid preference.');
+      // Inputs respond in the native change event; behavior follows only confirmed storage.
+      setPending((current) => ({ ...current, [key]: { token, value } }));
+      await withClientStateWrite(() => saveBrowserPreference(localStorage, key, value));
       window.dispatchEvent(new Event(changed));
       setMessage(`${label} saved in this browser.`);
       return true;
     } catch {
+      refresh();
       setError(
         `Could not save ${label.toLowerCase()}. Your saved preference was kept. Check browser storage and try again.`,
       );
       return false;
+    } finally {
+      setPending((current) => {
+        if (current[key]?.token !== token) return current;
+        const next = { ...current };
+        delete next[key];
+        return next;
+      });
     }
   };
-  return { ...state, save, refresh, error, message };
+  const inputValues = { ...state.values };
+  for (const [key, entry] of Object.entries(pending))
+    if (entry) Object.assign(inputValues, { [key]: entry.value });
+  return {
+    ...state,
+    inputValues,
+    saving: Object.keys(pending).length > 0,
+    save,
+    refresh,
+    error,
+    message,
+  };
 }

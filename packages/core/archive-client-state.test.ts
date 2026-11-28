@@ -114,7 +114,10 @@ it('rejects duplicates and malformed records rather than dropping or truncating 
 it('keeps raw strings, including NUL, JSON escapes and lone surrogates, exact across encoded chunks', () => {
   const state: ArchiveClientState = {
     version: 1,
-    entries: [['local', 'brew:saved-searches', 'NUL\0\n\\" / λ😀\ud800\udfff']],
+    entries: [
+      ['local', 'brew:saved-searches', 'NUL\0\n\\" / λ😀\ud800 separated \udfff\ud800'],
+      ['local', 'brew:theme', '\udfff'],
+    ],
   };
   const bytes = encodeClientState(state);
   expect(decodeClientState(bytes)).toEqual(state);
@@ -122,7 +125,7 @@ it('keeps raw strings, including NUL, JSON escapes and lone surrogates, exact ac
     let stream = newClientStateStream();
     for (let offset = 0; offset < bytes.length; offset += size)
       stream = consumeClientState(stream, bytes.subarray(offset, offset + size));
-    expect(() => finishClientState(stream, { bytes: bytes.length, entries: 1 })).not.toThrow();
+    expect(() => finishClientState(stream, { bytes: bytes.length, entries: 2 })).not.toThrow();
   }
 });
 it('admits session Undo only in a recovery snapshot, never in a portable file', async () => {
@@ -158,6 +161,11 @@ it('fails closed on incomplete, non-canonical, invalid UTF-8 and extra wire data
     '{"version":1,"entries":[["local","brew:theme","bad\\x"]]}',
     '{"version":1,"entries":[["local","brew:theme","a"],["local","brew:theme","b"]]}',
     '{"version":1,"entries":[["local","brew:theme","a"],]}',
+    '{"version":1,"entries":[["local","brew:theme","\\/"]]}',
+    '{"version":1,"entries":[["local","brew:theme","\\u0061"]]}',
+    '{"version":1,"entries":[["local","brew:theme","\\u000a"]]}',
+    '{"version":1,"entries":[["local","brew:theme","\\uD800"]]}',
+    '{"version":1,"entries":[["local","brew:theme","\\ud800\\udfff"]]}',
   ])
     expect(() => consumeClientState(initial, new TextEncoder().encode(invalid))).toThrow();
   const prefix = new TextEncoder().encode('{"version":1,"entries":[["local","brew:theme","');

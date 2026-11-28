@@ -11,6 +11,11 @@ import { WasmArchives } from '../../../packages/db/src/wasm-archive.js';
 import type { ArchiveReview, ArchiveReceipt } from '../../../packages/core/src/archive.js';
 import { ArchiveError } from '../../../packages/core/src/archive.js';
 import { wireError, fromWire } from '../src/errors.js';
+import {
+  stageClientState,
+  readClientState,
+  type ClientStatePort,
+} from '../../../packages/core/src/archive-client-state.js';
 
 const directory = fileURLToPath(new URL('../../../packages/db/migrations/', import.meta.url));
 const migrations: Migration[] = readdirSync(directory)
@@ -547,6 +552,133 @@ test('browser transfer persists its receipt and previous library atomically, sur
     source.close();
     target.close();
     reopened?.close();
+  }
+});
+
+test('WASM commits browser-state progress with its image, reopens pending application and conditionally undoes exact state', async () => {
+  let durable!: Uint8Array<ArrayBuffer>,
+    fail = false;
+  let engine = memory(async (image) => {
+    if (fail) throw new DOMException('Quota exceeded', 'QuotaExceededError');
+    durable = image.slice();
+  });
+  const port: ClientStatePort = {
+    begin: (id, metadata) =>
+      engine.clientStateOperation({ kind: 'begin', id, metadata }) as ReturnType<
+        ClientStatePort['begin']
+      >,
+    put: (id, start, pieces) =>
+      engine.clientStateOperation({ kind: 'put', id, start, pieces }) as ReturnType<
+        ClientStatePort['put']
+      >,
+    status: (id) =>
+      engine.clientStateOperation({ kind: 'status', id }) as ReturnType<ClientStatePort['status']>,
+    page: (id, start, limit) =>
+      engine.clientStateOperation({ kind: 'page', id, start, limit }) as ReturnType<
+        ClientStatePort['page']
+      >,
+  };
+  const nonce = () => crypto.randomUUID().replaceAll('-', '');
+  try {
+    await engine.migrate(migrations, 'UTC');
+    await engine.execute([feed, article]);
+    const rows = engine.archiveRows(),
+      state = {
+        version: 1 as const,
+        entries: [['local', 'brew:theme', 'dark']] as ['local', string, string][],
+      },
+      before = {
+        version: 1 as const,
+        entries: [
+          ['local', 'brew:theme', 'light'],
+          ['session', 'brew:saved-search-undo', '{"search":"recover"}'],
+        ] as ['local' | 'session', string, string][],
+      };
+    const incoming = await stageClientState(port, nonce(), state),
+      beforeRef = await stageClientState(port, nonce(), before, true),
+      codec = new WasmArchives(sqlite3, migrations, 'UTC');
+    const inspected = await codec.inspect(
+      await codec.create(rows, {
+        source: 'node',
+        createdAt: new Date().toISOString(),
+        clientState: state,
+      }),
+    );
+    const { clientState: omitted, ...descriptor } = inspected.manifest;
+    void omitted;
+    const review = (await engine.archiveOperation({
+      kind: 'review',
+      rows,
+      manifest: descriptor,
+      client: { protocol: 1, incoming },
+    })) as ArchiveReview;
+    await engine.archiveOperation({
+      kind: 'confirm',
+      id: review.id,
+      confirmed: true,
+      client: { before: beforeRef },
+    });
+    engine.close();
+    engine = new BrowserSqliteEngine(
+      sqlite3,
+      BrowserSqliteEngine.memory(sqlite3, durable),
+      async (image) => {
+        if (fail) throw new DOMException('Quota exceeded', 'QuotaExceededError');
+        durable = image.slice();
+      },
+    );
+    await engine.migrate(migrations, 'UTC');
+    expect(
+      ((await engine.archiveOperation({ kind: 'recent' })) as ArchiveReceipt).clientState?.pending,
+    ).toBe(true);
+    const applied = await stageClientState(port, nonce(), state, true),
+      checkpoint = durable.slice();
+    fail = true;
+    await expect(
+      engine.archiveOperation({ kind: 'acknowledge', id: review.id, applied }),
+    ).rejects.toThrow(/Quota/);
+    fail = false;
+    expect(Buffer.compare(durable, checkpoint)).toBe(0);
+    expect(
+      ((await engine.archiveOperation({ kind: 'recent' })) as ArchiveReceipt).clientState?.pending,
+    ).toBe(true);
+    expect(
+      (
+        (await engine.archiveOperation({
+          kind: 'acknowledge',
+          id: review.id,
+          applied,
+        })) as ArchiveReceipt
+      ).clientState?.pending,
+    ).toBe(false);
+    const changed = await stageClientState(
+      port,
+      nonce(),
+      { version: 1, entries: [['local', 'brew:theme', 'changed']] },
+      true,
+    );
+    await expect(
+      engine.archiveOperation({ kind: 'undo', id: review.id, currentClientState: changed }),
+    ).rejects.toMatchObject({ status: 409 });
+    const undone = (await engine.archiveOperation({
+      kind: 'undo',
+      id: review.id,
+      currentClientState: applied,
+    })) as ArchiveReceipt;
+    expect(undone.clientState).toMatchObject({ ref: beforeRef, pending: true });
+    expect(await readClientState(port, beforeRef, true)).toEqual(before);
+    const restored = await stageClientState(port, nonce(), before, true);
+    expect(
+      (
+        (await engine.archiveOperation({
+          kind: 'acknowledge',
+          id: review.id,
+          applied: restored,
+        })) as ArchiveReceipt
+      ).clientState?.pending,
+    ).toBe(false);
+  } finally {
+    engine.close();
   }
 });
 

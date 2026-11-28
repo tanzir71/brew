@@ -5,6 +5,8 @@ import {
   finishClientState,
   newClientStateStream,
   type ClientStateStream,
+  type ClientStateMetadata,
+  type ClientStateSnapshot,
 } from '../../core/src/archive-client-state.js';
 import { archiveCellBytes } from '../../core/src/archive-transfer.js';
 import type { ArchiveSql } from './archive-sql.js';
@@ -25,17 +27,10 @@ export const clientStateSql = (sql: ArchiveSql): ClientStateSql => ({
       for (const statement of statements) sql.run(statement.sql, statement.values);
     }),
 });
-export interface ClientStateMetadata {
-  bytes: number;
-  entries: number;
-  recovery: boolean;
-}
-export interface ClientStateSnapshot extends ClientStateMetadata {
-  id: string;
-  ready: boolean;
-  nextPart: number;
-  expiresAt: string;
-}
+export type {
+  ClientStateMetadata,
+  ClientStateSnapshot,
+} from '../../core/src/archive-client-state.js';
 interface Manifest extends ClientStateMetadata {
   format: 'brew-client-state';
   version: 1;
@@ -127,9 +122,19 @@ export class ArchiveClientStateStore {
   }
   async begin(id: string, input: ClientStateMetadata): Promise<ClientStateSnapshot> {
     key(id);
+    if (
+      input.expectedEpoch !== undefined &&
+      (typeof input.expectedEpoch !== 'string' || !/^[a-f0-9]{32}$/.test(input.expectedEpoch))
+    )
+      return invalid('Use a valid library identity for browser-data capture.');
     const expected = metadata(input);
     const recover = (job: Job) => {
       this.checked(job);
+      if (input.expectedEpoch !== undefined && job.epoch !== input.expectedEpoch)
+        throw new ArchiveError(
+          409,
+          'The library changed. Reload Brew before capturing browser data.',
+        );
       if (!sameMetadata(manifest(job), expected))
         throw new ArchiveError(409, 'Use the same browser-data request to recover this upload.');
       return this.describe(job);
@@ -140,6 +145,11 @@ export class ArchiveClientStateStore {
       await this.sql.all<{ epoch: string }>('SELECT epoch FROM __brew_library_identity WHERE id=1')
     )[0];
     if (!identity) throw new ArchiveError(409, 'Reopen Brew before transferring browser data.');
+    if (input.expectedEpoch !== undefined && input.expectedEpoch !== identity.epoch)
+      throw new ArchiveError(
+        409,
+        'The library changed. Reload Brew before capturing browser data.',
+      );
     const stamp = this.now(),
       expires = stamp + 86_400_000,
       value: Manifest = {

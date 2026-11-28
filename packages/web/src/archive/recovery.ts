@@ -1,0 +1,340 @@
+import type { ArchiveReceipt, ArchiveReview } from '../../../core/src/archive';
+import {
+  archiveClientState,
+  readClientState,
+  stageClientState,
+  type ArchiveClientState,
+} from '../../../core/src/archive-client-state';
+import { applyClientState, captureClientState } from '../archiveClientState';
+import { preferenceOptions, saveBrowserPreference, type Preference } from '../browserPreferences';
+import { navigationLinks } from '../navigationHref';
+import {
+  archiveClientStatePort,
+  clientStateHttpPort,
+  archivePost,
+  archiveRequest,
+  ArchiveClientRequestError,
+} from './client';
+import {
+  clientNonce,
+  clientTransferKey,
+  clientTransferLock,
+  readClientIntent,
+  saveClientIntent,
+  transferTab,
+  type ClientTransferIntent,
+} from './intent';
+
+let running: Promise<void> | undefined;
+const stores = () => ({ local: localStorage, session: sessionStorage });
+function reopen() {
+  globalThis.history.replaceState(null, '', navigationLinks.href('/settings/runs'));
+  globalThis.location.reload();
+}
+function finish() {
+  localStorage.removeItem(clientTransferKey);
+  if (localStorage.getItem(clientTransferKey) !== null)
+    throw new Error(
+      'The transfer finished, but its recovery details could not be cleared. Check browser storage and retry.',
+    );
+  window.dispatchEvent(new Event('brew:client-transfer'));
+  reopen();
+}
+async function exclusive(work: () => Promise<void>) {
+  if (running) return running;
+  if (!navigator.locks)
+    throw new Error(
+      'This browser cannot coordinate a safe transfer. Use a browser with Web Locks.',
+    );
+  const pending = navigator.locks.request(
+    clientTransferLock,
+    { mode: 'exclusive', ifAvailable: true },
+    async (lock) => {
+      if (!lock)
+        throw new Error(
+          'Another tab is finishing this transfer. Wait for it or retry recovery here.',
+        );
+      await work();
+    },
+  );
+  running = pending;
+  try {
+    await pending;
+  } finally {
+    if (running === pending) running = undefined;
+  }
+}
+function legacyState(
+  before: ArchiveClientState,
+  preferences?: Record<string, string>,
+): ArchiveClientState {
+  const values = new Map(
+    before.entries
+      .filter(
+        ([scope, key]) =>
+          scope === 'local' &&
+          key !== 'brew:saved-searches' &&
+          key !== 'brew:last-brew' &&
+          !key.startsWith('brew:density:'),
+      )
+      .map(([, key, value]) => [key, value]),
+  );
+  const storage = {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      values.set(key, value);
+    },
+  };
+  for (const [key, value] of Object.entries(preferences ?? {}))
+    if (
+      Object.hasOwn(preferenceOptions, key) &&
+      (preferenceOptions[key as Preference] as readonly string[]).includes(value)
+    )
+      saveBrowserPreference(storage, key as Preference, value);
+  return archiveClientState({
+    version: 1,
+    entries: [...values].map(([key, value]) => ['local', key, value]),
+  });
+}
+async function prepare(intent: ClientTransferIntent) {
+  if (intent.requested) return intent;
+  const tab = transferTab();
+  if (intent.kind === 'confirm') {
+    if (tab !== intent.tab) {
+      intent = {
+        ...intent,
+        tab,
+        before: clientNonce(),
+        ...(intent.legacyPreferences !== undefined ? { incoming: clientNonce() } : {}),
+      };
+      saveClientIntent(intent);
+    }
+    await stageClientState(
+      archiveClientStatePort,
+      intent.before!,
+      captureClientState(stores(), true),
+      true,
+    );
+    if (intent.legacyPreferences !== undefined) {
+      const before = await readClientState(archiveClientStatePort, intent.before!, true);
+      await stageClientState(
+        archiveClientStatePort,
+        intent.incoming!,
+        legacyState(before, intent.legacyPreferences),
+      );
+    }
+  } else {
+    if (tab !== intent.tab) {
+      intent = { ...intent, tab, current: clientNonce() };
+      saveClientIntent(intent);
+    }
+    await stageClientState(
+      clientStateHttpPort(undefined, intent.epoch),
+      intent.current!,
+      captureClientState(stores(), true),
+      true,
+    );
+  }
+  intent = { ...intent, requested: true };
+  saveClientIntent(intent);
+  return intent;
+}
+async function mutateReceipt(
+  intent: ClientTransferIntent,
+  action: 'confirm' | 'undo' | 'acknowledge',
+  body: unknown,
+): Promise<ArchiveReceipt> {
+  try {
+    return await archivePost(`${intent.base}/${intent.id}/${action}`, body);
+  } catch (error) {
+    if (error instanceof ArchiveClientRequestError && error.status < 500) throw error;
+    // A missing response is not proof of rollback. Read the durable receipt before retrying.
+    const receipt = await archiveRequest<ArchiveReceipt | null>(
+      `${intent.base}/${intent.id}`,
+    ).catch(() => {
+      throw error;
+    });
+    if (
+      receipt &&
+      (action === 'confirm' ||
+        (action === 'undo' && receipt.status === 'undone') ||
+        (action === 'acknowledge' && receipt.clientState?.pending === false))
+    )
+      return receipt;
+    throw error;
+  }
+}
+async function recover() {
+  let intent = readClientIntent();
+  if (!intent) return;
+  intent = await prepare(intent);
+  const receipt = await mutateReceipt(
+    intent,
+    intent.kind,
+    intent.kind === 'confirm'
+      ? { confirm: true, client: { before: intent.before, incoming: intent.incoming } }
+      : { currentClientState: intent.current },
+  );
+  if (receipt.restartRequired)
+    throw new Error(
+      'The library changed, but Brew could not reopen it. Retry after restarting Brew, or undo this import.',
+    );
+  if (!receipt.clientState)
+    throw new Error(
+      'This Brew version cannot restore the complete browser data. Keep recovery open and use an updated version.',
+    );
+  if (intent.kind === 'confirm' && receipt.status === 'undone') {
+    intent = {
+      ...intent,
+      kind: 'undo',
+      current: clientNonce(),
+      applied: undefined,
+      requested: true,
+    };
+    saveClientIntent(intent);
+  }
+  if (!intent.applied || intent.tab !== transferTab()) {
+    const incoming = await readClientState(
+      archiveClientStatePort,
+      receipt.clientState.ref,
+      receipt.status === 'undone',
+    );
+    applyClientState(stores(), incoming, true);
+    intent = { ...intent, tab: transferTab(), applied: intent.applied ?? clientNonce() };
+    saveClientIntent(intent);
+  }
+  const current = captureClientState(stores(), true);
+  // Replaying a partial proof checks every saved piece; it cannot mix a newer local edit into the old image.
+  await stageClientState(
+    clientStateHttpPort(undefined, receipt.clientState.epoch),
+    intent.applied!,
+    current,
+    true,
+  );
+  const acknowledged = await mutateReceipt(intent, 'acknowledge', { applied: intent.applied });
+  if (acknowledged.clientState?.pending || acknowledged.restartRequired)
+    throw new Error('The transfer still needs recovery. Keep this page open and retry.');
+  finish();
+}
+export const recoverClientTransfer = (seed?: ClientTransferIntent) =>
+  exclusive(async () => {
+    if (seed && !readClientIntent()) saveClientIntent(seed);
+    await recover();
+  });
+export function recoveryIntent(
+  base: ClientTransferIntent['base'],
+  receipt: ArchiveReceipt,
+): ClientTransferIntent {
+  if (!receipt.clientState)
+    throw new Error('The saved transfer has no browser-data recovery snapshot.');
+  return {
+    version: 1,
+    base,
+    id: receipt.id,
+    kind: receipt.status === 'undone' ? 'undo' : 'confirm',
+    tab: clientNonce(),
+    before: receipt.clientState.before,
+    incoming: receipt.clientState.incoming,
+    current: clientNonce(),
+    requested: true,
+  };
+}
+export function confirmWithClientState(base: ClientTransferIntent['base'], review: ArchiveReview) {
+  return exclusive(async () => {
+    if (readClientIntent()) throw new Error('Finish the pending library transfer first.');
+    if (review.client?.protocol !== 1)
+      throw new Error(
+        'Review this archive with an updated Brew version before replacing browser data.',
+      );
+    saveClientIntent({
+      version: 1,
+      base,
+      id: review.id,
+      kind: 'confirm',
+      tab: transferTab(),
+      before: clientNonce(),
+      incoming: review.client.incoming ?? clientNonce(),
+      legacyPreferences: review.client.incoming ? undefined : (review.client.preferences ?? {}),
+    });
+    await recover();
+  });
+}
+export function undoWithClientState(base: ClientTransferIntent['base'], id: string) {
+  return exclusive(async () => {
+    if (readClientIntent()) throw new Error('Finish the pending library transfer first.');
+    saveClientIntent({
+      version: 1,
+      base,
+      id,
+      kind: 'undo',
+      tab: transferTab(),
+      current: clientNonce(),
+    });
+    await recover();
+  });
+}
+export function undoInterruptedClientTransfer() {
+  return exclusive(async () => {
+    const intent = readClientIntent();
+    if (!intent || intent.kind !== 'confirm') return;
+    const receipt = await archiveRequest<ArchiveReceipt | null>(`${intent.base}/${intent.id}`);
+    if (!receipt)
+      throw new Error(
+        'This import has not completed. Cancel the review to keep the current library.',
+      );
+    if (receipt.status === 'complete' && receipt.clientState?.pending) {
+      // A failed application may have left a partial local image. Restore the durable
+      // before snapshot before submitting Undo's exact proof; views remain gated.
+      applyClientState(
+        stores(),
+        await readClientState(archiveClientStatePort, receipt.clientState.before, true),
+        true,
+      );
+    }
+    saveClientIntent({
+      version: 1,
+      base: intent.base,
+      id: intent.id,
+      kind: 'undo',
+      tab: transferTab(),
+      epoch: receipt.clientState?.epoch,
+      current: clientNonce(),
+    });
+    await recover();
+  });
+}
+export function cancelClientTransfer() {
+  return exclusive(async () => {
+    const intent = readClientIntent();
+    if (!intent) throw new Error('Finish restoring the previous library before leaving recovery.');
+    // A successful transactional cancellation prevents an in-flight confirmation from later committing.
+    await archiveRequest(
+      `${intent.base}/${intent.id}${intent.kind === 'undo' ? '?currentClientState=' + intent.current : ''}`,
+      { method: 'DELETE' },
+    );
+    finish();
+  });
+}
+export async function downloadPendingPrevious(seed?: ClientTransferIntent) {
+  let intent: ClientTransferIntent | null = seed ?? null;
+  if (!intent) intent = readClientIntent();
+  if (!intent) return;
+  let blob: Blob;
+  if (intent.base === '/api/archive/staged') {
+    const { previousStagedArchive } = await import('./staged');
+    blob = await previousStagedArchive(intent.id);
+  } else {
+    const response = await fetch(`/api/archive/${intent.id}/previous.brew`, { cache: 'no-store' });
+    if (!response.ok)
+      throw new Error('The previous-library backup could not be downloaded. Retry recovery.');
+    blob = await response.blob();
+  }
+  const url = URL.createObjectURL(blob),
+    link = document.createElement('a');
+  link.href = url;
+  link.download = 'brew-previous.brew';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}

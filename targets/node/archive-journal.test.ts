@@ -81,6 +81,12 @@ it('reviews without changing personal rows, cancels durably, and refuses an unco
     expect(() => f.privileged(() => f.journal().confirm(review.id, false))).toThrow(/confirm/);
     f.journal().cancel(review.id);
     f.reopen();
+    expect(() => f.journal().cancel(review.id)).not.toThrow();
+    expect(
+      f.db.sqlite
+        .prepare('SELECT count(*) AS n FROM __brew_archive_rows WHERE job_id=?')
+        .get(review.id),
+    ).toEqual({ n: 0 });
     expect(() => f.privileged(() => f.journal().confirm(review.id, true))).toThrow(
       /no longer available/,
     );

@@ -1,9 +1,10 @@
 import type { D1PreparedStatement } from '@cloudflare/workers-types';
 import {
   ArchiveError,
-  archiveManifest,
+  archiveDescriptor,
   archivePreferences,
-  type ArchiveManifest,
+  type ArchiveDescriptor,
+  type ArchiveClientConfirmation,
   type ArchiveReceipt,
   type ArchiveReview,
 } from '../../../packages/core/src/archive.js';
@@ -16,13 +17,21 @@ import {
 import { CloudflareStorage } from './storage.js';
 import { CloudflareLibraryReplaced } from './library-scope.js';
 import type { ArchiveCell } from '../../../packages/core/src/archive-transfer.js';
+import {
+  clientStateReference,
+  clientStateBindingStatements,
+  sameClientStateSql,
+  cancelClientUndoStatements,
+  type ArchiveClientBinding,
+} from '../../../packages/db/src/archive-client-binding.js';
 
 const uploadLimit = 256 * 1024 * 1024;
 export const cloudflareArchiveUploadLimit = uploadLimit;
 interface Upload {
-  archive: ArchiveManifest;
+  archive: ArchiveDescriptor;
   preferences?: Record<string, string>;
   sequences: Array<[string, number]>;
+  client?: ArchiveClientBinding;
 }
 interface Job {
   id: string;
@@ -70,7 +79,7 @@ export class CloudflareArchiveJournal {
       throw new ArchiveError(404, 'This archive review is no longer available.');
     return job;
   }
-  async export(id: string, previousPreferences?: Record<string, string>) {
+  async export(id: string, previousPreferences?: Record<string, string>, stateRef?: string) {
     snapshotKey(id);
     let preferences: Record<string, string> | undefined;
     try {
@@ -78,7 +87,12 @@ export class CloudflareArchiveJournal {
     } catch {
       return invalid('Use valid browser preferences.');
     }
-    const manifest = JSON.stringify({ preferences });
+    if (stateRef !== undefined) clientStateReference(stateRef);
+    const clientState = stateRef ? { ref: stateRef, recovery: false } : undefined;
+    const manifest = JSON.stringify({
+      preferences,
+      ...(stateRef ? { clientState: stateRef } : {}),
+    });
     const existing = await this.storage.first<Job>('SELECT * FROM __brew_archive_jobs WHERE id=?', [
       id,
     ]);
@@ -97,12 +111,15 @@ export class CloudflareArchiveJournal {
         source: 'cloudflare' as const,
         createdAt: new Date(existing.created_at).toISOString(),
         preferences,
+        clientState,
       };
     }
     await this.cleanup();
     const plan = await this.snapshots.capturePlan(id);
+    const { epoch } = await this.storage.libraryScope.identity();
     try {
       await this.batch([
+        ...(stateRef ? this.bindClient(stateRef, false, epoch, this.now() + 86400000 * 2) : []),
         ...plan.statements,
         this.storage.statement('UPDATE __brew_archive_jobs SET manifest_json=? WHERE id=?', [
           manifest,
@@ -125,6 +142,7 @@ export class CloudflareArchiveJournal {
           source: 'cloudflare' as const,
           createdAt: new Date(saved.created_at).toISOString(),
           preferences,
+          clientState,
         };
       throw error;
     }
@@ -134,6 +152,7 @@ export class CloudflareArchiveJournal {
       source: 'cloudflare' as const,
       createdAt: new Date(plan.stamp).toISOString(),
       preferences,
+      clientState,
     };
   }
   async epoch() {
@@ -156,6 +175,16 @@ export class CloudflareArchiveJournal {
           409,
           'The library or archive changed. Review the file again before replacing it.',
         );
+      if (/brew_client_state_binding/.test(message))
+        throw new ArchiveError(
+          409,
+          'This browser-data snapshot expired, changed scope or belongs to a different library. Start the transfer again.',
+        );
+      if (/brew_client_state_changed/.test(message))
+        throw new ArchiveError(
+          409,
+          'Browser data changed after import. Download the previous library before replacing it again.',
+        );
       if (/brew_archive_invalid|brew_archive_foreign_keys/.test(message))
         throw new ArchiveError(400, 'The archive is incomplete or contains invalid library data.');
       if (/SQLITE_TOOBIG|string or blob too big|maximum.*(?:row|blob|string).*size/i.test(message))
@@ -175,23 +204,33 @@ export class CloudflareArchiveJournal {
       counts: Record<string, number>;
       sequences: Array<[string, number]>;
       preferences?: Record<string, string>;
+      clientProtocol?: 1;
+      clientState?: string;
     },
   ) {
     snapshotKey(id);
-    let archive: ArchiveManifest, preferences: Record<string, string> | undefined;
+    if (input.clientProtocol !== undefined && input.clientProtocol !== 1)
+      return invalid('Use a supported browser-data transfer protocol.');
+    const version = (input.manifest as { version?: unknown } | null)?.version;
+    if (version === 2 && input.clientProtocol !== 1)
+      throw new ArchiveError(
+        501,
+        'Client-state archive import is not enabled without browser-data recovery. Keep this file and use an updated Brew view.',
+      );
+    let archive: ArchiveDescriptor, preferences: Record<string, string> | undefined;
     try {
-      archive = archiveManifest(input.manifest);
+      archive = archiveDescriptor(input.manifest);
       preferences = archivePreferences(input.preferences);
     } catch {
       return invalid('Choose a valid Brew archive and browser preferences.');
     }
     if (archive.database.bytes > uploadLimit)
       throw new ArchiveError(413, 'This archive exceeds this instance’s upload limit.');
-    if (archive.version !== 1)
-      throw new ArchiveError(
-        501,
-        'Client-state archive import is not enabled yet. Keep this file and use an updated Brew instance when the workflow is available.',
-      );
+    if (archive.version === 2 && !input.clientState)
+      return invalid('Include the admitted browser-data snapshot for this archive.');
+    if (input.clientState !== undefined && (archive.version !== 2 || input.clientProtocol !== 1))
+      return invalid();
+    if (input.clientState !== undefined) clientStateReference(input.clientState);
     const layout = await this.snapshots.layout();
     if (
       !input.counts ||
@@ -219,6 +258,9 @@ export class CloudflareArchiveJournal {
       archive,
       preferences,
       sequences: [...sequences].sort(([a], [b]) => a.localeCompare(b)),
+      ...(input.clientProtocol === 1
+        ? { client: { protocol: 1, incoming: input.clientState } }
+        : {}),
     };
     const manifest = JSON.stringify(payload),
       counts = JSON.stringify(
@@ -233,6 +275,9 @@ export class CloudflareArchiveJournal {
       throw new ArchiveError(410, 'This upload expired. Choose the file again.');
     await this.cleanup();
     await this.batch([
+      ...(input.clientState
+        ? this.bindClient(input.clientState, false, epoch, stamp + 86400000 * 2)
+        : []),
       this.guard(
         "NOT EXISTS(SELECT 1 FROM __brew_archive_jobs WHERE id=? AND (kind<>'import' OR manifest_json<>? OR counts_json<>? OR epoch<>? OR expires_at<=?))",
         [id, manifest, counts, epoch, stamp],
@@ -435,6 +480,15 @@ export class CloudflareArchiveJournal {
       expiresAt: new Date(job.expires_at).toISOString(),
       incoming: JSON.parse(job.counts_json),
       current: await this.counts(job.undo_id!),
+      ...(payload.client
+        ? {
+            client: {
+              protocol: 1,
+              incoming: payload.client.incoming,
+              ...(payload.archive.preferences ? { preferences: payload.archive.preferences } : {}),
+            },
+          }
+        : {}),
     };
   }
   async review(id: string): Promise<ArchiveReview> {
@@ -507,6 +561,19 @@ export class CloudflareArchiveJournal {
           ? payload.preferences
           : payload.archive.preferences
         : undefined,
+      ...(payload.client
+        ? {
+            clientState: {
+              ref: clientStateReference(
+                job.state === 'undone' ? payload.client.before : payload.client.incoming,
+              ),
+              epoch: job.epoch,
+              pending: !payload.client.acknowledged,
+              before: clientStateReference(payload.client.before),
+              incoming: clientStateReference(payload.client.incoming),
+            },
+          }
+        : {}),
     };
   }
   async status(id: string) {
@@ -521,10 +588,60 @@ export class CloudflareArchiveJournal {
     );
     return job ? this.receipt(job) : null;
   }
-  private async replace(id: string, undo: boolean, confirmed?: unknown): Promise<ArchiveReceipt> {
+  private bindClient(id: string, recovery: boolean, epoch: string, expires: number) {
+    return clientStateBindingStatements(id, recovery, epoch, this.now(), expires).map(
+      ({ sql, values }) => this.storage.statement(sql, values),
+    );
+  }
+  private retainClient(client: ArchiveClientBinding, expires: number) {
+    return [
+      ...new Set(
+        [client.incoming, client.before, client.after, client.acknowledged].filter(
+          (ref): ref is string => !!ref,
+        ),
+      ),
+    ].map((ref) =>
+      this.storage.statement(
+        'UPDATE __brew_archive_jobs SET expires_at=max(expires_at,?) WHERE id=?',
+        [expires, clientStateReference(ref)],
+      ),
+    );
+  }
+  private async replace(
+    id: string,
+    undo: boolean,
+    confirmed?: unknown,
+    client?: ArchiveClientConfirmation,
+    currentClientState?: string,
+  ): Promise<ArchiveReceipt> {
     if (!undo && confirmed !== true)
       throw new ArchiveError(428, 'Review the archive and confirm replacing this library.');
     const job = await this.job(id);
+    const payload = JSON.parse(job.manifest_json) as Upload;
+    if (!undo) {
+      if (payload.client) {
+        if (!client)
+          throw new ArchiveError(
+            428,
+            'Use an updated Brew view to confirm browser-data recovery with this import.',
+          );
+        clientStateReference(client.before);
+        if (client.incoming !== undefined) clientStateReference(client.incoming);
+        if (
+          payload.client.before &&
+          (client.before !== payload.client.before ||
+            (client.incoming !== undefined && client.incoming !== payload.client.incoming))
+        )
+          throw new ArchiveError(
+            409,
+            'Use the same browser-data snapshots to recover this confirmation.',
+          );
+      } else if (client)
+        throw new ArchiveError(
+          409,
+          'Review this archive again with browser-data recovery enabled.',
+        );
+    }
     if (job.state === 'undone' || (!undo && job.state === 'complete')) return this.receipt(job);
     if (job.expires_at <= this.now())
       throw new ArchiveError(
@@ -537,15 +654,72 @@ export class CloudflareArchiveJournal {
       throw new ArchiveError(409, 'Review the archive before replacing the library.');
     const layout = await this.snapshots.layout(),
       stamp = this.now(),
-      expiry = undo ? job.expires_at : stamp + 30000,
+      expiry = payload.client ? stamp + 86400000 : undo ? job.expires_at : stamp + 30000,
       source = undo ? job.undo_id : job.id,
       expected = undo ? job.id : job.undo_id;
     const statements = [
       this.admission(id, undo ? 'complete' : 'ready'),
       ...this.snapshots.liveChecks(expected, layout).map((check) => this.guard(check)),
-      ...this.snapshots.restorePlan(source, layout),
-      ...this.snapshots.rotatePlan(),
     ];
+    if (payload.client) {
+      if (undo) {
+        if (!currentClientState)
+          throw new ArchiveError(428, 'Capture the current browser data before Undo.');
+        statements.push(
+          ...this.bindClient(currentClientState, true, job.epoch, stamp + 86400000 * 2),
+        );
+        const prior = payload.client.after;
+        if (prior)
+          statements.push(
+            this.guard(
+              sameClientStateSql,
+              [currentClientState, prior],
+              'brew_client_state_changed',
+            ),
+          );
+        else
+          statements.push(
+            this.guard(
+              `(${sameClientStateSql}) OR (${sameClientStateSql})`,
+              [
+                currentClientState,
+                clientStateReference(payload.client.before),
+                currentClientState,
+                clientStateReference(payload.client.incoming),
+              ],
+              'brew_client_state_changed',
+            ),
+          );
+        delete payload.client.acknowledged;
+      } else if (client) {
+        if (
+          payload.client.incoming &&
+          client.incoming !== undefined &&
+          payload.client.incoming !== client.incoming
+        )
+          throw new ArchiveError(409, 'Use the browser data from the reviewed archive.');
+        const incoming = payload.client.incoming ?? client.incoming;
+        if (!incoming)
+          throw new ArchiveError(428, 'Capture the incoming browser data before confirming.');
+        statements.push(
+          ...this.bindClient(client.before, true, job.epoch, stamp + 86400000 * 2),
+          ...this.bindClient(incoming, false, job.epoch, stamp + 86400000 * 2),
+        );
+        payload.client = { protocol: 1, incoming, before: client.before };
+      }
+      statements.push(
+        ...this.retainClient(payload.client, stamp + 86400000 * 2),
+        this.storage.statement('UPDATE __brew_archive_jobs SET manifest_json=? WHERE id=?', [
+          JSON.stringify(payload),
+          id,
+        ]),
+      );
+    } else if (currentClientState)
+      throw new ArchiveError(
+        409,
+        'This older transfer does not have a browser-data recovery snapshot.',
+      );
+    statements.push(...this.snapshots.restorePlan(source, layout), ...this.snapshots.rotatePlan());
     if (!undo) statements.push(...this.snapshots.captureRowsPlan(job.id, layout));
     statements.push(
       this.storage.statement(
@@ -562,9 +736,15 @@ export class CloudflareArchiveJournal {
     }
     return (await this.fresh().status(id))!;
   }
-  private async transfer(id: string, undo: boolean, confirmed?: unknown) {
+  private async transfer(
+    id: string,
+    undo: boolean,
+    confirmed?: unknown,
+    client?: ArchiveClientConfirmation,
+    currentClientState?: string,
+  ) {
     try {
-      return await this.replace(id, undo, confirmed);
+      return await this.replace(id, undo, confirmed, client, currentClientState);
     } catch (error) {
       if (error instanceof CloudflareLibraryReplaced) {
         const receipt = await this.fresh().status(id);
@@ -573,11 +753,69 @@ export class CloudflareArchiveJournal {
       throw error;
     }
   }
-  confirm(id: string, confirmed: unknown) {
-    return this.transfer(id, false, confirmed);
+  confirm(id: string, confirmed: unknown, client?: ArchiveClientConfirmation) {
+    return this.transfer(id, false, confirmed, client);
   }
-  undo(id: string) {
-    return this.transfer(id, true);
+  undo(id: string, currentClientState?: string) {
+    return this.transfer(id, true, undefined, undefined, currentClientState);
+  }
+  async acknowledge(id: string, applied: string): Promise<ArchiveReceipt> {
+    const job = await this.job(id),
+      payload = JSON.parse(job.manifest_json) as Upload;
+    const { epoch } = await this.storage.libraryScope.identity();
+    if (!['complete', 'undone'].includes(job.state) || !payload.client || job.epoch !== epoch)
+      throw new ArchiveError(409, 'This browser-data recovery is no longer current.');
+    clientStateReference(applied);
+    if (payload.client.acknowledged) {
+      if (
+        payload.client.acknowledged !== applied &&
+        !(
+          await this.storage.first<{ same: number }>(`SELECT (${sameClientStateSql}) AS same`, [
+            applied,
+            payload.client.acknowledged,
+          ])
+        )?.same
+      )
+        throw new ArchiveError(
+          409,
+          'Use the same browser-data acknowledgement to recover this transfer.',
+        );
+      return this.receipt(job);
+    }
+    const stamp = this.now(),
+      expires = stamp + (job.state === 'complete' ? 30000 : 0),
+      expected = job.state === 'undone' ? payload.client.before : payload.client.incoming;
+    if (!expected) throw new ArchiveError(409, 'The browser-data recovery snapshot is incomplete.');
+    payload.client.acknowledged = applied;
+    if (job.state === 'complete') payload.client.after = applied;
+    try {
+      await this.batch([
+        this.guard(
+          'EXISTS(SELECT 1 FROM __brew_archive_jobs WHERE id=? AND state=? AND epoch=? AND manifest_json=?)',
+          [id, job.state, epoch, job.manifest_json],
+        ),
+        ...this.bindClient(applied, true, epoch, stamp + 86400000 * 2),
+        this.guard(sameClientStateSql, [applied, expected], 'brew_client_state_changed'),
+        ...this.retainClient(payload.client, stamp + 86400000 * 2),
+        this.storage.statement('UPDATE __brew_archive_jobs SET manifest_json=? WHERE id=?', [
+          JSON.stringify(payload),
+          id,
+        ]),
+        this.storage.statement('UPDATE __brew_archive_jobs SET expires_at=? WHERE id IN (?,?)', [
+          expires,
+          id,
+          job.undo_id,
+        ]),
+      ]);
+    } catch (error) {
+      const fresh = this.fresh(),
+        saved = await fresh.job(id),
+        binding = (JSON.parse(saved.manifest_json) as Upload).client;
+      if (saved.state === job.state && saved.epoch === epoch && binding?.acknowledged === applied)
+        return fresh.receipt(saved);
+      throw error;
+    }
+    return this.receipt(await this.job(id));
   }
   async previous(id: string) {
     const job = await this.job(id);
@@ -591,21 +829,64 @@ export class CloudflareArchiveJournal {
       layout: await this.snapshots.layout(),
       createdAt: new Date(job.created_at).toISOString(),
       preferences: (JSON.parse(job.manifest_json) as Upload).preferences,
+      ...((JSON.parse(job.manifest_json) as Upload).client?.before
+        ? {
+            clientState: {
+              ref: (JSON.parse(job.manifest_json) as Upload).client!.before!,
+              recovery: true,
+            },
+          }
+        : {}),
     };
   }
-  async cancel(id: string) {
-    const job = await this.job(id);
+  async cancel(id: string, currentClientState?: string) {
+    if (currentClientState !== undefined) {
+      const job = await this.job(id),
+        payload = JSON.parse(job.manifest_json) as Upload;
+      const { epoch } = await this.storage.libraryScope.identity();
+      if (
+        job.state !== 'complete' ||
+        !payload.client?.acknowledged ||
+        job.epoch !== epoch ||
+        [
+          payload.client.before,
+          payload.client.incoming,
+          payload.client.after,
+          payload.client.acknowledged,
+        ].includes(currentClientState)
+      )
+        throw new ArchiveError(409, 'This Undo cannot be cancelled. Finish restoring the library.');
+      await this.batch([
+        this.guard(
+          "EXISTS(SELECT 1 FROM __brew_archive_jobs WHERE id=? AND kind='import' AND state='complete' AND epoch=? AND manifest_json=?)",
+          [id, epoch, job.manifest_json],
+        ),
+        ...cancelClientUndoStatements(currentClientState, id, epoch, this.now()).map((statement) =>
+          this.storage.statement(statement.sql, statement.values),
+        ),
+      ]);
+      return;
+    }
+    const job = await this.storage.first<Job>('SELECT * FROM __brew_archive_jobs WHERE id=?', [
+      snapshotKey(id),
+    ]);
+    const cancelled = '{"format":"brew-archive-cancelled"}';
+    if (job?.kind === 'export' && job.manifest_json === cancelled) return;
+    if (!job || job.kind !== 'import')
+      throw new ArchiveError(404, 'This archive review is no longer available.');
     if (!['ready', 'uploading'].includes(job.state))
       throw new ArchiveError(409, 'An imported archive cannot be cancelled. Use Undo.');
     await this.batch([
       this.guard(
-        "EXISTS(SELECT 1 FROM __brew_archive_jobs WHERE id=? AND state IN ('ready','uploading'))",
-        [id],
+        "EXISTS(SELECT 1 FROM __brew_archive_jobs WHERE id=? AND ((kind='import' AND state IN ('ready','uploading')) OR (kind='export' AND manifest_json=?)))",
+        [id, cancelled],
       ),
-      this.storage.statement('DELETE FROM __brew_archive_jobs WHERE id IN (?,?)', [
-        id,
-        job.undo_id,
-      ]),
+      this.storage.statement('DELETE FROM __brew_archive_rows WHERE job_id=?', [id]),
+      this.storage.statement('DELETE FROM __brew_archive_jobs WHERE id=?', [job.undo_id]),
+      this.storage.statement(
+        "UPDATE __brew_archive_jobs SET kind='export',state='complete',manifest_json=?,counts_json='{}',undo_id=NULL,expires_at=? WHERE id=? AND kind='import' AND state IN ('ready','uploading')",
+        [cancelled, this.now() + 86400000, id],
+      ),
     ]);
   }
   async cleanup() {

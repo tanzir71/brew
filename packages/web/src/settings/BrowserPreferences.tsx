@@ -19,9 +19,12 @@ export function PreferenceFeedback({
         aria-label={name}
         aria-live="polite"
         aria-atomic="true"
-        className={visible && preferences.message ? 'text-sm text-soft' : 'sr-only'}
+        aria-busy={preferences.saving}
+        className={
+          visible && (preferences.message || preferences.saving) ? 'text-sm text-soft' : 'sr-only'
+        }
       >
-        {preferences.message}
+        {preferences.saving ? 'Saving in this browser…' : preferences.message}
       </section>
       {preferences.error && (
         <p role="alert" className="text-sm text-danger">
@@ -45,7 +48,7 @@ export function PreferenceFeedback({
 }
 export function GeneralPreferences() {
   const preferences = useBrowserPreferences();
-  const { values, save } = preferences;
+  const { inputValues: values, save } = preferences;
   return (
     <>
       <Select
@@ -83,7 +86,7 @@ export function GeneralPreferences() {
 export function ReadingPreferences() {
   const preferences = useBrowserPreferences();
   const agent = useAgentMode();
-  const { values, save } = preferences;
+  const { inputValues: values, save } = preferences;
   return (
     <>
       <Select

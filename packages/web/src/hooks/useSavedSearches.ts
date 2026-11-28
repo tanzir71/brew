@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { clientTransferKey, withClientStateWrite } from '../archive/intent';
 import {
   savedSearchKey,
   savedSearchUndoKey,
@@ -22,7 +23,8 @@ function snapshot() {
     loadError = 'Could not read saved searches in this browser. Check browser storage and retry.';
   }
   try {
-    receipt = readSearchUndo(sessionStorage, Date.now());
+    if (localStorage.getItem(clientTransferKey) === null)
+      receipt = readSearchUndo(sessionStorage, Date.now());
   } catch {
     /* Unavailable recovery storage does not prevent reading existing bookmarks. */
   }
@@ -50,10 +52,10 @@ export function useSavedSearches() {
     const timer = window.setTimeout(refresh, Math.max(0, state.receipt.expiresAt - Date.now()));
     return () => window.clearTimeout(timer);
   }, [state.receipt, refresh]);
-  const perform = (work: () => string) => {
+  const perform = async (work: () => string) => {
     setError('');
     try {
-      setMessage(work());
+      setMessage(await withClientStateWrite(work));
       window.dispatchEvent(new Event(changed));
       return true;
     } catch (failure) {

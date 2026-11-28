@@ -20,40 +20,9 @@ import {
   type Schema,
 } from '../openapi-schemas.js';
 import { receiptSchema } from './archives.js';
+import { archiveInput as input } from './archive-body.js';
+import type { ArchiveClientConfirmation } from '../../../core/src/archive.js';
 
-// At most 256 KiB of bytes as hex, plus at most 512 bounded record headers.
-const bodyLimit = 600 * 1024;
-async function input(c: Context): Promise<Record<string, unknown>> {
-  const reader = c.req.raw.body?.getReader();
-  if (!reader) return {};
-  const chunks: Uint8Array[] = [];
-  let length = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    length += value.length;
-    if (length > bodyLimit) {
-      await reader.cancel();
-      throw new ArchiveError(413, 'This archive part is too large. Upload bounded archive pieces.');
-    }
-    chunks.push(value);
-  }
-  const bytes = new Uint8Array(length);
-  let at = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, at);
-    at += chunk.length;
-  }
-  let value: unknown;
-  try {
-    value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
-  } catch {
-    throw new ArchiveError(400, 'Use valid archive transfer data.');
-  }
-  if (!value || typeof value !== 'object' || Array.isArray(value))
-    throw new ArchiveError(400, 'Use valid archive transfer data.');
-  return value as Record<string, unknown>;
-}
 async function guarded(c: Context, work: () => Promise<unknown>) {
   try {
     return json(c, await work());
@@ -103,6 +72,7 @@ export function registerStagedArchiveRoutes(app: Hono, port?: StagedArchivePort)
       layout: layoutSchema,
       createdAt: date,
       preferences: preferencesSchema,
+      clientState: object({ ref: identifier, recovery: bool }),
     },
     ['id', 'source', 'layout', 'createdAt'],
   );
@@ -118,7 +88,7 @@ export function registerStagedArchiveRoutes(app: Hono, port?: StagedArchivePort)
   const manifestSchema = object(
     {
       format: values('brew'),
-      version: { type: 'integer', enum: [1] },
+      version: { type: 'integer', enum: [1, 2] },
       createdAt: date,
       source: sourceSchema,
       migrations: array({ ...str, pattern: '^\\d{4}_[a-z0-9_-]+\\.sql$' }),
@@ -139,6 +109,11 @@ export function registerStagedArchiveRoutes(app: Hono, port?: StagedArchivePort)
     counts: { type: 'object' as const, additionalProperties: count },
     sequences: { type: 'array' as const, items: tuple([str, count]) },
     preferences: { type: 'object' as const, additionalProperties: str },
+    clientState: identifier,
+    clientProtocol: { type: 'integer' as const, enum: [1] },
+    client: object({ before: identifier, incoming: identifier }, ['before']),
+    currentClientState: identifier,
+    applied: identifier,
     table: str,
     start: count,
     rows: {
@@ -185,11 +160,13 @@ export function registerStagedArchiveRoutes(app: Hono, port?: StagedArchivePort)
         ...queries.map((name) =>
           query(
             name,
-            name === 'table'
-              ? str
+            name === 'table' || name === 'currentClientState'
+              ? name === 'currentClientState'
+                ? identifier
+                : str
               : { type: 'integer', minimum: name.startsWith('after') ? -1 : 0 },
             undefined,
-            !name.startsWith('after') && name !== 'limit',
+            !name.startsWith('after') && name !== 'limit' && name !== 'currentClientState',
           ),
         ),
       ],
@@ -211,6 +188,7 @@ export function registerStagedArchiveRoutes(app: Hono, port?: StagedArchivePort)
         return port.export(
           value.id as string,
           value.preferences as Record<string, string> | undefined,
+          value.clientState as string | undefined,
         );
       }),
   );
@@ -388,7 +366,11 @@ export function registerStagedArchiveRoutes(app: Hono, port?: StagedArchivePort)
     (c) =>
       guarded(c, async () => {
         const value = await input(c),
-          receipt = await port.confirm(c.req.param('id') ?? '', value.confirm);
+          receipt = await port.confirm(
+            c.req.param('id') ?? '',
+            value.confirm,
+            value.client as ArchiveClientConfirmation | undefined,
+          );
         c.header('X-Brew-Library-Epoch', await port.epoch());
         return receipt;
       }),
@@ -398,7 +380,30 @@ export function registerStagedArchiveRoutes(app: Hono, port?: StagedArchivePort)
     definition('Conditionally restore the previous library', receiptSchema, true),
     (c) =>
       guarded(c, async () => {
-        const receipt = await port.undo(c.req.param('id') ?? '');
+        const value = await input(c);
+        const receipt = await port.undo(
+          c.req.param('id') ?? '',
+          value.currentClientState as string | undefined,
+        );
+        c.header('X-Brew-Library-Epoch', await port.epoch());
+        return receipt;
+      }),
+  );
+  app.post(
+    base + '/:id/acknowledge',
+    definition(
+      'Acknowledge exact browser-data application before starting the Undo window',
+      receiptSchema,
+      true,
+      true,
+      ['applied'],
+    ),
+    (c) =>
+      guarded(c, async () => {
+        if (!port.acknowledge)
+          throw new ArchiveError(501, 'Browser-data recovery is unavailable here.');
+        const value = await input(c),
+          receipt = await port.acknowledge(c.req.param('id') ?? '', value.applied as string);
         c.header('X-Brew-Library-Epoch', await port.epoch());
         return receipt;
       }),
@@ -410,10 +415,17 @@ export function registerStagedArchiveRoutes(app: Hono, port?: StagedArchivePort)
   );
   app.delete(
     base + '/:id',
-    definition('Cancel an unused archive upload or review', okSchema),
+    definition(
+      'Cancel an unused upload, review or uncommitted client Undo',
+      okSchema,
+      false,
+      true,
+      [],
+      ['currentClientState'],
+    ),
     (c) =>
       guarded(c, async () => {
-        await port.cancel(c.req.param('id') ?? '');
+        await port.cancel(c.req.param('id') ?? '', c.req.query('currentClientState'));
         return { ok: true };
       }),
   );

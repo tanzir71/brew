@@ -1,4 +1,5 @@
 import { parseReaderPage, readerPageHref } from '@brew/core/reader-pages';
+import { assertClientStateWritable } from './archive/intent';
 
 export const savedSearchKey = 'brew:saved-searches';
 export const savedSearchUndoKey = 'brew:saved-search-undo';
@@ -58,6 +59,7 @@ export function savedSearchHref(search: SavedSearch): string {
   });
 }
 export function saveSearch(storage: BrowserStorage, search: SavedSearch) {
+  assertClientStateWritable(storage);
   if (!isSearch(search)) throw new Error('Name and query are required.');
   const current = readSavedSearches(storage);
   if (current.some((item) => item.id === search.id)) throw new Error('Search already exists.');
@@ -87,6 +89,7 @@ export function deleteSearch(
   expected: SavedSearch,
   now: number,
 ): SavedSearchUndo {
+  assertClientStateWritable(storage);
   const current = readSavedSearches(storage);
   const index = current.findIndex((item) => item.id === expected.id);
   if (index < 0 || !sameSearch(current[index]!, expected))
@@ -112,6 +115,7 @@ export function deleteSearch(
   return receipt;
 }
 export function undoSearch(storage: BrowserStorage, session: BrowserStorage, now: number) {
+  assertClientStateWritable(storage);
   const receipt = readSearchUndo(session, now);
   if (!receipt) throw new Error('Undo has expired.');
   const current = readSavedSearches(storage);

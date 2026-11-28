@@ -77,7 +77,13 @@ export function useOwnerActions(
   useEffect(() => {
     if (!capable) return;
     const controller = new AbortController();
-    void request<ActionReceipt[]>('/api/actions', { signal: controller.signal })
+    // A capability may already be cached on mount. Do not start obsolete work
+    // in the development remount that immediately aborts this effect.
+    void Promise.resolve()
+      .then(() => {
+        if (controller.signal.aborted) return [];
+        return request<ActionReceipt[]>('/api/actions', { signal: controller.signal });
+      })
       .then((items) => {
         if (controller.signal.aborted) return;
         setHistoryError('');

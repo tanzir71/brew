@@ -15,6 +15,7 @@ import { useSavedSearches } from '../hooks/useSavedSearches';
 import { SavedSearchList } from './SavedSearches';
 import { parseReaderPage } from '@brew/core/reader-pages';
 import { navigateReader, searchHref } from '../readerLocation';
+import { withClientStateWrite } from '../archive/intent';
 
 async function getJson<T>(url: string, signal: AbortSignal): Promise<T> {
   const response = await fetch(url, { signal });
@@ -51,10 +52,12 @@ export function AppSidebar({
   const sidebarId = useId();
   const [collapsed, setCollapsed] = useState(sidebarCollapsed);
   const [sidebarNotice, setSidebarNotice] = useState('');
-  const changeSidebar = useCallback((value: boolean) => {
+  const changeSidebar = useCallback(async (value: boolean) => {
     setCollapsed(value);
     try {
-      localStorage.setItem('brew:sidebar-collapsed', String(value));
+      await withClientStateWrite(() =>
+        localStorage.setItem('brew:sidebar-collapsed', String(value)),
+      );
       setSidebarNotice('');
     } catch {
       setSidebarNotice(

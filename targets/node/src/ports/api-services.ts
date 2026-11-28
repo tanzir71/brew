@@ -69,6 +69,8 @@ export function nodeApiServices(
               export: true,
               import: true,
               maxUploadBytes: options.archives.maxUploadBytes,
+              clientState:
+                options.archives.clientState && options.archives.acknowledge ? 1 : undefined,
             },
           }
         : {}),

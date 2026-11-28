@@ -1,3 +1,5 @@
+import { assertClientStateWritable } from './archive/intent';
+
 export const preferenceOptions = {
   theme: ['system', 'light', 'dark'],
   images: ['proxy', 'direct'],
@@ -66,6 +68,7 @@ export function readBrowserPreferences(storage: Storage): BrowserPreferences {
   return result;
 }
 export function saveBrowserPreference(storage: Storage, key: Preference, value: string): void {
+  assertClientStateWritable(storage);
   if (!valid(key, value)) throw new Error('Choose a valid preference.');
   if (key in keys) {
     storage.setItem(

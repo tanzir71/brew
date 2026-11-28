@@ -10,7 +10,7 @@ Brew fetches RSS/Atom feeds, cleans private newsletters, applies rules to triage
 
 It is intentionally single-user: one person, their own instance. Node stores the library in a local SQLite file; the Cloudflare target uses D1 and private R2 storage behind an owner Access boundary. Features follow each target's capabilities.
 
-Browser mode stores the same SQLite schema in OPFS, with an IndexedDB fallback. Start with sample feeds, then connect your own feed relay in Settings. Fetching runs while the page is open. Private `.brew` export, confirmed import and reload Undo work in browser, Node and current-source Cloudflare builds. See the [browser guide](targets/browser/README.md) for hosting and limits and the [transfer guide](docs/library-transfer.md).
+Browser mode stores the same SQLite schema in OPFS, with an IndexedDB fallback. Start with sample feeds, then connect your own feed relay in Settings. Fetching runs while the page is open. Private `.brew` export, confirmed import and reload Undo work in current-source browser, Node and Cloudflare builds. Complete browser preferences and saved searches travel in format-two files; these require a current-source receiving instance. See the [browser guide](targets/browser/README.md) for hosting and limits and the [transfer guide](docs/library-transfer.md).
 
 Node also offers [Google Reader and Fever compatibility APIs](docs/reader-api.md)
 with a separate generated app password, shared read/star state and subscription

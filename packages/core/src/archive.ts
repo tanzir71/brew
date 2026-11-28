@@ -22,6 +22,11 @@ export interface ArchiveManifest extends ArchiveMetadata {
   version: 1 | 2;
   database: { file: 'library.sqlite'; bytes: number; sha256: string };
 }
+export type ArchiveDescriptor = Omit<ArchiveManifest, 'clientState'>;
+export interface ArchiveClientConfirmation {
+  before: string;
+  incoming?: string;
+}
 export interface BrewArchive {
   manifest: ArchiveManifest;
   database: Uint8Array<ArrayBuffer>;
@@ -41,6 +46,7 @@ export interface ArchiveReview {
   expiresAt: string;
   incoming: Record<string, number>;
   current: Record<string, number>;
+  client?: { protocol: 1; incoming?: string; preferences?: Record<string, string> };
 }
 export interface ArchiveReceipt {
   id: string;
@@ -50,6 +56,7 @@ export interface ArchiveReceipt {
   canUndo: boolean;
   preferences?: Record<string, string>;
   restartRequired?: boolean;
+  clientState?: { ref: string; epoch: string; pending: boolean; before: string; incoming: string };
 }
 const text = new TextEncoder();
 function check(value: boolean, message: string): asserts value {
@@ -127,6 +134,27 @@ export function archiveManifest(value: unknown): ArchiveManifest {
     ...(preferences === undefined ? {} : { preferences }),
     ...(clientState === undefined ? {} : { clientState }),
   };
+}
+/** Staged/storage metadata references a separate admitted state image, never a large JSON cell. */
+export function archiveDescriptor(value: unknown): ArchiveDescriptor {
+  check(
+    object(value) && value.clientState === undefined,
+    'Use archive metadata without inline browser data.',
+  );
+  const parsed = archiveManifest({
+    ...value,
+    ...(value.version === 2 ? { clientState: { version: 1, entries: [] } } : {}),
+  });
+  const result: ArchiveDescriptor = {
+    format: parsed.format,
+    version: parsed.version,
+    createdAt: parsed.createdAt,
+    source: parsed.source,
+    migrations: parsed.migrations,
+    database: parsed.database,
+  };
+  if (parsed.preferences !== undefined) result.preferences = parsed.preferences;
+  return result;
 }
 /** Only a cheap header check; target adapters must also validate schema, integrity and references. */
 export function sqliteArchiveHeader(image: Uint8Array) {

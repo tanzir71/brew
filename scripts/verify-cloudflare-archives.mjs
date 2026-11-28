@@ -1,4 +1,4 @@
-/* global window,document,localStorage,Headers,Event */
+/* global window,document,localStorage,sessionStorage,Headers,Event */
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath, URL } from 'node:url';
@@ -255,6 +255,8 @@ try {
       await download.saveAs(exportPath);
       const inspected = await inspectNodeArchive(new Uint8Array(await readFile(exportPath)));
       assert.equal(inspected.manifest.source, 'cloudflare');
+      assert.equal(inspected.manifest.version, 2);
+      assert(inspected.manifest.clientState);
       assert.equal(inspected.manifest.migrations.length, 21);
       const articles = inspected.rows.tables.find((table) => table.name === 'articles');
       assert.equal(articles.rows[0][articles.columns.indexOf('title')], 'Previous letter');
@@ -302,6 +304,30 @@ try {
       await page.screenshot({ path: path.join(output, name + '-review-phone.png') });
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
       await page.setViewportSize({ width: 1440, height: 1000 });
+      const beforeClient = [
+        ['brew:theme', 'system'],
+        [
+          'brew:saved-searches',
+          JSON.stringify([
+            { id: 'previous', name: 'Before confirmation', query: 'λ😀 '.repeat(18000) },
+          ]),
+        ],
+        ['brew:reading-prefs', '{"font":"sans","width":"wide","unknown":"before"}'],
+        ['brew:density:all:root', 'title'],
+      ];
+      const beforeSession = JSON.stringify({
+        search: { id: 'deleted', name: 'Previous deletion', query: 'before' },
+        index: 0,
+        expiresAt: stamp + 86400000,
+      });
+      await page.evaluate(
+        ({ entries, undo }) => {
+          for (const [key, value] of entries) localStorage.setItem(key, value);
+          sessionStorage.setItem('brew:saved-search-undo', undo);
+          localStorage.setItem('brew:relay-token', 'keep-local');
+        },
+        { entries: beforeClient, undo: beforeSession },
+      );
       let confirmCount = 0,
         reviewId;
       await page.route('**/api/archive/staged/*/confirm', async (route) => {
@@ -377,11 +403,24 @@ try {
         1,
       );
       assert.equal(await page.evaluate(() => localStorage.getItem('brew:theme')), 'dark');
-      const settingsBefore = await env.DB.prepare('SELECT * FROM settings ORDER BY key').all();
+      assert.deepEqual(
+        await page.evaluate(() => [
+          localStorage.getItem('brew:saved-searches'),
+          localStorage.getItem('brew:density:all:root'),
+          sessionStorage.getItem('brew:saved-search-undo'),
+        ]),
+        [null, null, null],
+      );
+      assert.equal(
+        await page.evaluate(() => localStorage.getItem('brew:reading-prefs')),
+        beforeClient[2][1],
+      );
+      const settingsBefore = (await env.DB.prepare('SELECT * FROM settings ORDER BY key').all())
+        .results;
       const quiet = await worker.fetch(canonical + '/__review/scheduled');
       assert.deepEqual(await quiet.json(), { calls: 1 });
       assert.deepEqual(
-        await env.DB.prepare('SELECT * FROM settings ORDER BY key').all(),
+        (await env.DB.prepare('SELECT * FROM settings ORDER BY key').all()).results,
         settingsBefore,
       );
       const [previousDownload] = await Promise.all([
@@ -391,6 +430,15 @@ try {
       const previousPath = path.join(output, name + '-previous.brew');
       await previousDownload.saveAs(previousPath);
       const previous = await inspectNodeArchive(new Uint8Array(await readFile(previousPath)));
+      assert.equal(previous.manifest.version, 2);
+      for (const [key, value] of beforeClient)
+        assert(
+          previous.manifest.clientState.entries.some(
+            ([scope, k, v]) => scope === 'local' && k === key && v === value,
+          ),
+          key,
+        );
+      assert(previous.manifest.clientState.entries.every(([scope]) => scope === 'local'));
       const previousArticles = previous.rows.tables.find((table) => table.name === 'articles');
       assert.equal(
         previousArticles.rows[0][previousArticles.columns.indexOf('title')],
@@ -400,6 +448,61 @@ try {
       await page.getByRole('button', { name: 'Undo import', exact: true }).click();
       await expect(page.getByText('Library import undone.', { exact: true })).toBeVisible();
       assert.equal(await page.evaluate(() => localStorage.getItem('brew:theme')), 'system');
+      assert.deepEqual(
+        await page.evaluate(
+          (keys) => keys.map((key) => localStorage.getItem(key)),
+          beforeClient.map(([key]) => key),
+        ),
+        beforeClient.map(([, value]) => value),
+      );
+      assert.equal(
+        await page.evaluate(() => sessionStorage.getItem('brew:saved-search-undo')),
+        beforeSession,
+      );
+      await page.unroute('**/api/archive/staged/*/confirm');
+      // Reimport the real full-state export as well as the legacy Node file above.
+      await open.click();
+      await page.getByLabel('Brew archive', { exact: true }).setInputFiles(exportPath);
+      await expect(page.getByRole('table', { name: 'Library replacement review' })).toBeVisible({
+        timeout: 30000,
+      });
+      await page.getByRole('button', { name: 'Replace my library', exact: true }).click();
+      await expect(page.getByRole('button', { name: 'Undo import', exact: true })).toBeVisible();
+      const incomingClient = new Map(
+        inspected.manifest.clientState.entries.map(([, key, value]) => [key, value]),
+      );
+      const clientKeys = [
+        ...new Set([
+          ...beforeClient.map(([key]) => key),
+          ...incomingClient.keys(),
+          'brew:last-export',
+        ]),
+      ];
+      assert.deepEqual(
+        await page.evaluate((keys) => keys.map((key) => localStorage.getItem(key)), clientKeys),
+        clientKeys.map((key) => incomingClient.get(key) ?? null),
+      );
+      assert.equal(
+        await page.evaluate(() => sessionStorage.getItem('brew:saved-search-undo')),
+        null,
+      );
+      assert.equal(
+        await page.evaluate(() => localStorage.getItem('brew:relay-token')),
+        'keep-local',
+      );
+      await page.getByRole('button', { name: 'Undo import', exact: true }).click();
+      await expect(page.getByText('Library import undone.', { exact: true })).toBeVisible();
+      assert.deepEqual(
+        await page.evaluate(
+          (keys) => keys.map((key) => localStorage.getItem(key)),
+          beforeClient.map(([key]) => key),
+        ),
+        beforeClient.map(([, value]) => value),
+      );
+      assert.equal(
+        await page.evaluate(() => sessionStorage.getItem('brew:saved-search-undo')),
+        beforeSession,
+      );
       assert.equal(
         (
           await env.DB.prepare(

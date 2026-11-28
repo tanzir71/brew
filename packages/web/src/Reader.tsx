@@ -1,6 +1,7 @@
 import { ReadingMarkup } from './components/ReadingMarkup';
 import { readingLink } from './readingLink';
 import { useWebMcpSurface } from './webmcp/useWebMcpSurface';
+import { withClientStateWrite } from './archive/intent';
 import { subscribeReaderEvents } from './readerEvents';
 import { agentPageHref } from './agentLocation';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -893,9 +894,13 @@ function ArticleList({ selection }: { selection: Selection }) {
     void markScrolled(passed);
   }, [markOnScroll, markScrolled, rows, virtualItems, virtualizer.scrollOffset]);
   const chooseDensity = useCallback(
-    (next: Density) => {
-      localStorage.setItem(`brew:density:${scope}`, next);
-      navigateReader(readerPageHref({ ...readerState(), density: next, page: 1 }));
+    async (next: Density) => {
+      try {
+        await withClientStateWrite(() => localStorage.setItem(`brew:density:${scope}`, next));
+        navigateReader(readerPageHref({ ...readerState(), density: next, page: 1 }));
+      } catch (error) {
+        setReadError(error instanceof Error ? error.message : 'Could not save the Reader layout.');
+      }
     },
     [scope],
   );
@@ -1080,13 +1085,17 @@ function ArticleList({ selection }: { selection: Selection }) {
             <label className="flex items-center gap-2 rounded-lg border border-line-strong bg-surface px-3 py-2 text-xs">
               <input
                 type="checkbox"
-                checked={markOnScroll}
+                checked={!agent && preferences.inputValues.readOnScroll === 'true'}
                 disabled={agent}
                 aria-describedby={agent ? 'agent-scroll-note' : undefined}
                 data-brew-action="set-read-on-scroll"
-                onChange={(event) => {
+                onChange={async (event) => {
                   if (
-                    preferences.save('readOnScroll', String(event.target.checked), 'Read on scroll')
+                    await preferences.save(
+                      'readOnScroll',
+                      String(event.target.checked),
+                      'Read on scroll',
+                    )
                   ) {
                     scrolledIds.current.clear();
                     setFailedScroll([]);

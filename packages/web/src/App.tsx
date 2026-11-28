@@ -5,6 +5,7 @@ import { ReaderHelp } from './components/ReaderHelp';
 import { Button, Wordmark } from './components/controls';
 import { AgentMode } from './components/AgentMode';
 import { WebMcpProvider } from './webmcp/WebMcpProvider';
+import { ClientTransferRecovery } from './components/ClientTransferRecovery';
 import { FeedManager } from './FeedManager';
 import { Component, type ReactNode, lazy, Suspense, useEffect, useRef, useState } from 'react';
 const Reader = lazy(() => import('./Reader').then((module) => ({ default: module.Reader })));
@@ -30,11 +31,13 @@ const NewslettersPage = lazy(() =>
 export function App() {
   return (
     <ErrorBoundary>
-      <AgentMode>
-        <WebMcpProvider>
-          <AppContent />
-        </WebMcpProvider>
-      </AgentMode>
+      <ClientTransferRecovery>
+        <AgentMode>
+          <WebMcpProvider>
+            <AppContent />
+          </WebMcpProvider>
+        </AgentMode>
+      </ClientTransferRecovery>
     </ErrorBoundary>
   );
 }

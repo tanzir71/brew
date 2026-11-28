@@ -154,7 +154,7 @@ export function createNodeRuntime(database: BrewDatabase, options: NodeRuntimeOp
     if (active || closing || retired) return;
     const pending = database.sqlite
       .prepare(
-        "SELECT max(expires_at) AS expires FROM __brew_archive_jobs WHERE kind='import' AND state='complete' AND epoch=(SELECT epoch FROM __brew_library_identity WHERE id=1)",
+        "SELECT max(expires_at) AS expires FROM __brew_archive_jobs WHERE kind='import' AND (state='complete' OR (state='undone' AND json_extract(manifest_json,'$.client.protocol')=1 AND json_extract(manifest_json,'$.client.acknowledged') IS NULL)) AND epoch=(SELECT epoch FROM __brew_library_identity WHERE id=1)",
       )
       .get() as { expires: number | null };
     const remaining = Math.min(

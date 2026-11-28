@@ -152,6 +152,7 @@ export function createCloudflareWorker<E extends CloudflareWorkerEnv = Cloudflar
           import: true,
           transport: 'staged',
           maxUploadBytes: cloudflareArchiveUploadLimit,
+          clientState: 1,
         },
       }),
     });

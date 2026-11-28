@@ -1,14 +1,20 @@
-/* global localStorage, sessionStorage, Storage, DOMException, BrewClientState, console */
+/* global localStorage, sessionStorage, Storage, DOMException, BrewClientState, console, window, navigator */
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { build } from 'esbuild';
+import process from 'node:process';
 import { chromium, firefox } from '@playwright/test';
 import { browserLaunchOptions } from './lib/browser-launch.mjs';
 
 const output = 'test-results/client-state';
 const bundle = await build({
-  entryPoints: ['packages/web/src/archiveClientState.ts'],
+  stdin: {
+    contents:
+      'export * from "./packages/web/src/archiveClientState.ts"; export * from "./packages/web/src/archive/intent.ts"; export {saveBrowserPreference} from "./packages/web/src/browserPreferences.ts";',
+    resolveDir: process.cwd(),
+    loader: 'ts',
+  },
   bundle: true,
   write: false,
   platform: 'browser',
@@ -26,9 +32,99 @@ try {
   for (const [name, launcher] of Object.entries({ chromium, firefox })) {
     const browser = await launcher.launch(browserLaunchOptions(name));
     try {
-      const context = await browser.newContext();
-      const page = await context.newPage(),
-        errors = [];
+      let context = await browser.newContext();
+      let page = await context.newPage();
+      const errors = [];
+      page.on('pageerror', (error) => errors.push(error.message));
+      await page.goto(origin);
+      await page.addScriptTag({ content: bundle.outputFiles[0].text });
+      const other = await context.newPage();
+      other.on('pageerror', (error) => errors.push(error.message));
+      await other.goto(origin);
+      await other.addScriptTag({ content: bundle.outputFiles[0].text });
+      const hold = () =>
+        page.evaluate(
+          () =>
+            new Promise((resolve) => {
+              window.__heldWrite =
+                BrewClientState.clientTransferLock &&
+                navigator.locks.request(BrewClientState.clientTransferLock, async () => {
+                  resolve();
+                  await new Promise((release) => {
+                    window.__releaseWrite = release;
+                  });
+                });
+            }),
+        );
+      const release = () =>
+        page.evaluate(async () => {
+          window.__releaseWrite();
+          await window.__heldWrite;
+        });
+      await page.evaluate(() => localStorage.setItem('brew:reading-prefs', '{"future":"keep"}'));
+      await hold();
+      const queued = other.evaluate(async () => {
+        const jobs = [
+          BrewClientState.withClientStateWrite(() =>
+            BrewClientState.saveBrowserPreference(localStorage, 'font', 'sans'),
+          ),
+          BrewClientState.withClientStateWrite(() =>
+            BrewClientState.saveBrowserPreference(localStorage, 'width', 'wide'),
+          ),
+        ];
+        window.__writeStarted = true;
+        await Promise.all(jobs);
+        return JSON.parse(localStorage.getItem('brew:reading-prefs'));
+      });
+      try {
+        await other.waitForFunction(() => window.__writeStarted === true);
+      } finally {
+        await release();
+      }
+      assert.deepEqual(await queued, { future: 'keep', font: 'sans', width: 'wide' });
+      await other.evaluate(() => {
+        window.__writeStarted = false;
+      });
+      await hold();
+      const stale = other.evaluate(async () => {
+        const outcome = BrewClientState.withClientStateWrite(() =>
+          BrewClientState.saveBrowserPreference(localStorage, 'font', 'sans'),
+        ).then(
+          () => false,
+          (error) => String(error),
+        );
+        window.__writeStarted = true;
+        return outcome;
+      });
+      try {
+        await other.waitForFunction(() => window.__writeStarted === true);
+        await page.evaluate(() => {
+          BrewClientState.saveClientIntent({
+            version: 1,
+            base: '/api/archive',
+            id: 'a'.repeat(32),
+            kind: 'confirm',
+            tab: 'b'.repeat(32),
+            before: 'c'.repeat(32),
+            incoming: 'd'.repeat(32),
+            requested: true,
+          });
+          localStorage.setItem('brew:reading-prefs', '{"font":"serif"}');
+          localStorage.removeItem(BrewClientState.clientTransferKey);
+        });
+      } finally {
+        await release();
+      }
+      assert.match(await stale, /library transfer changed/);
+      assert.equal(
+        await page.evaluate(() => localStorage.getItem('brew:reading-prefs')),
+        '{"font":"serif"}',
+      );
+      await other.close();
+      // The original quota/capture checks use their own clean single-page origin state.
+      await context.close();
+      context = await browser.newContext();
+      page = await context.newPage();
       page.on('pageerror', (error) => errors.push(error.message));
       await page.goto(origin);
       await page.addScriptTag({ content: bundle.outputFiles[0].text });
@@ -161,7 +257,13 @@ try {
         report.storedCharacters,
       );
       assert.deepEqual(errors, []);
-      reports.push({ name, ...report, pageErrors: errors });
+      reports.push({
+        name,
+        ...report,
+        queuedWrites: true,
+        obsoleteQueuedWriteRejected: true,
+        pageErrors: errors,
+      });
       await context.close();
     } finally {
       await browser.close();

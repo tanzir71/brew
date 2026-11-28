@@ -1,20 +1,27 @@
 # Move a private library
 
-In browser, Node or a current-source Cloudflare build, open **Settings → Where Brew runs**. **Export .brew file** downloads
+In a current-source browser, Node or Cloudflare build, open **Settings → Where Brew runs**. **Export .brew file** downloads
 the SQLite library and a versioned manifest together. The file includes feeds,
 private letters and originals, rules, Brews, saved issues, read/star state,
-settings and stored credentials. Supported browser preferences travel with it
-when browser storage is available. Keep the export private.
+settings and stored credentials. Current-source exports also include complete
+app-owned browser preferences, saved searches, per-view densities, Calm mode,
+sidebar choice and last Brew. Raw values are preserved, including unknown fields
+in reading preferences. Unrelated origin data and session Undo never travel in a
+file. Unreadable browser storage fails export explicitly. Keep the export private.
 
 Choose **Import**, select a `.brew` file, and review the current and incoming
 counts. Nothing in the personal library changes until **Replace my library**.
 Cancel discards the review. Reviews expire after five minutes; if the library
 changes meanwhile, review the file again before replacing it.
 
-After import, Brew reopens the library and reloads settings. **Undo import**
-is available for thirty seconds while the library remains unchanged, including
+After import, Brew reopens the library, applies the browser data and reloads
+settings. Library views stay closed during recovery. The thirty-second
+**Undo import** window starts when browser application is acknowledged. Undo
+requires both the library and the browser data to remain unchanged, including
 after reloading the page or restarting Node. Scheduled processing pauses during
-this window. A newer change prevents Undo from overwriting it. **Download
+this window. A newer change prevents Undo from overwriting it. A rejected Undo
+offers **Keep current library**; cancellation invalidates its proof so an older
+request cannot restore later. **Download
 previous library** keeps an exact recovery copy available for a day. Recovery
 records and snapshots expire locally and are excluded from later exports. A small
 local namespace guard remains so an old tab cannot reuse imported article IDs
@@ -24,17 +31,31 @@ Cloudflare uses the same file and review flow. SQLite file validation and constr
 run in a dedicated client worker; bounded data pages move between the browser and D1.
 The actual Cloudflare workflow works in Chromium and Firefox. Browser mode also
 works with both OPFS and IndexedDB, including a browser-storage ↔ Node round trip.
-The remaining client-state portability audit is open; other unavailable modes keep
+The remaining activation and client-state portability audit is open; other unavailable modes keep
 their controls disabled. OPML moves RSS subscriptions and folders, rather than the
 entire private library.
 
 The published `brew-reader@0.1.1` package retains its original verified payload.
-To deploy this Cloudflare checkpoint, use the current source checkout or the
+This transfer checkpoint requires a current source checkout. Format-two files
+require a current-source receiving instance; older published packages retain
+their supported file formats. For Cloudflare, use the source checkout or the
 repository's Deploy to Cloudflare button.
 
 Connections configured outside SQLite stay with their host. For example, SMTP,
 IMAP, Access and Worker bindings may need setup after moving. Importing an
 archive does not provision those services or create accounts.
+
+Transfers coordinate browser writes across tabs with Web Locks. If application
+fails, keep browser storage and use recovery, retry after reload, or download the
+previous library. Before replacement, Cancel removes the unused review durably.
+An import's previous browser data is captured at confirmation, including the
+applying tab's session Undo for recovery. Importing a legacy version-one file
+applies its supported preferences and clears library-bound saved searches,
+densities and last Brew; Undo restores their exact previous values.
+
+A different browser profile without the saved transfer intent waits for recovery
+in the original browser. It keeps its local data; it does not automatically adopt
+another profile's preference snapshot.
 
 Node accepts uploads up to 256 MiB by default. To change the limit, set
 `BREW_ARCHIVE_MAX_UPLOAD_BYTES` to an integer from 512 to 4294967295 before

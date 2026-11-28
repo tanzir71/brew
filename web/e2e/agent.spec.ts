@@ -646,6 +646,7 @@ test('an agent changes browser settings through native links, reloads reading ch
     await reading.getByLabel('Reader font', { exact: true }).selectOption('sans');
     await reading.getByLabel('Reader width', { exact: true }).selectOption('wide');
     await reading.getByLabel('Reader line height', { exact: true }).selectOption('compact');
+    await expect(reading.getByRole('region',{name:'Preferences result',exact:true})).toContainText('Reader line height saved in this browser.');
     await page.reload();
     await expect(reading.getByLabel('Reader font', { exact: true })).toHaveValue('sans');
     await expect(reading.getByLabel('Reader width', { exact: true })).toHaveValue('wide');

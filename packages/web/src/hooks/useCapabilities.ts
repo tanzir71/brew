@@ -7,6 +7,9 @@ export function useCapabilities() {
   const query = useQuery({
     queryKey: capabilitiesQueryKey,
     staleTime: 30_000,
+    // Recovery and page controls share this observer. A failed bootstrap must
+    // remain visible until an explicit retry, not remount/refetch the page in a loop.
+    retryOnMount: false,
     queryFn: async ({ signal }) => {
       const response = await fetch('/api/capabilities', {
         signal,

@@ -6,8 +6,9 @@ import path from 'node:path';
 import { createApp } from '../../targets/node/src/app';
 import { openDatabase } from '../../targets/node/src/db/database';
 import { exportNodeArchive, inspectNodeArchive } from '../../targets/node/src/ports/archive';
+import type { ArchiveClientState } from '../../packages/core/src/archive-client-state';
 
-async function instance() {
+async function instance(clientState?: ArchiveClientState) {
   const directory = await mkdtemp(path.join(tmpdir(), 'brew-archive-ui-'));
   const filename = path.join(directory, 'library.db'),
     database = openDatabase(filename),
@@ -54,6 +55,7 @@ async function instance() {
     await exportNodeArchive(source, {
       createdAt: new Date().toISOString(),
       preferences: { theme: 'dark' },
+      clientState,
     }),
   );
   source.close();
@@ -285,8 +287,14 @@ test('archive review rejects stale data and recovers a lost import acknowledgeme
     });
     expect(changed.status()).toBe(200);
     await dialog.getByRole('button', { name: 'Replace my library', exact: true }).click();
-    await expect(dialog.getByRole('alert')).toContainText('library changed after this review');
-    await dialog.getByRole('button', { name: 'Retry archive review', exact: true }).click();
+    await expect(page.getByRole('alert')).toContainText('library changed after this review');
+    await page.getByRole('button', { name: 'Cancel import', exact: true }).click();
+    await page.getByRole('button', { name: 'Import', exact: true }).click();
+    await picker.setInputFiles({
+      name: 'private.brew',
+      mimeType: 'application/vnd.brew+zip',
+      buffer: f.bytes,
+    });
     await expect(dialog.getByRole('table', { name: 'Library replacement review' })).toBeVisible();
     let confirmations = 0;
     await page.route('**/api/archive/*/confirm', async (route) => {
@@ -305,6 +313,156 @@ test('archive review rejects stale data and recovers a lost import acknowledgeme
     expect(await restored.json()).toMatchObject({
       title: 'Previous story',
       readAt: expect.any(String),
+    });
+  } finally {
+    await f.close();
+  }
+});
+
+test('pending client application survives reload and a changed browser snapshot can safely abandon Undo', async ({
+  page,
+}) => {
+  const incoming: ArchiveClientState = {
+    version: 1,
+    entries: [
+      [
+        'local',
+        'brew:saved-searches',
+        JSON.stringify([{ id: 'portable', name: 'Portable search', query: 'λ😀 '.repeat(20000) }]),
+      ],
+      ['local', 'brew:theme', 'dark'],
+    ],
+  };
+  const f = await instance(incoming);
+  try {
+    await page.addInitScript(() => {
+      const write = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (
+          this === localStorage &&
+          key === 'brew:saved-searches' &&
+          sessionStorage.getItem('fail-client-apply') === 'yes'
+        ) {
+          write.call(sessionStorage, 'fail-client-apply', 'consumed');
+          throw new DOMException('Injected partial-write quota failure', 'QuotaExceededError');
+        }
+        return write.call(this, key, value);
+      };
+    });
+    await page.goto(f.origin + '/settings/runs');
+    const before = JSON.stringify([{ id: 'before', name: 'Before import', query: 'before query' }]);
+    await page.evaluate((before) => {
+      localStorage.setItem('brew:saved-searches', before);
+      localStorage.setItem('brew:theme', 'light');
+    }, before);
+    await page.getByRole('button', { name: 'Import', exact: true }).click();
+    await page
+      .getByLabel('Brew archive', { exact: true })
+      .setInputFiles({ name: 'full.brew', mimeType: 'application/vnd.brew+zip', buffer: f.bytes });
+    await expect(page.getByRole('table', { name: 'Library replacement review' })).toBeVisible();
+    await page.evaluate(() => sessionStorage.setItem('fail-client-apply', 'yes'));
+    await page.getByRole('button', { name: 'Replace my library', exact: true }).click();
+    await expect(page.getByRole('alert')).toContainText('previous browser data was restored');
+    expect(await page.evaluate(() => localStorage.getItem('brew:saved-searches'))).toBe(before);
+    await expect(
+      page.getByRole('region', { name: 'Library transfer result', exact: true }),
+    ).toHaveCount(0);
+    const otherProfile = await page.context().browser()!.newContext();
+    try {
+      const other = await otherProfile.newPage();
+      await other.addInitScript(() =>
+        localStorage.setItem(
+          'brew:saved-searches',
+          '[{"id":"other","name":"Other profile","query":"keep me"}]',
+        ),
+      );
+      await other.goto(f.origin + '/settings/runs');
+      await expect(other.getByRole('alert')).toContainText('browser that started it');
+      expect(await other.evaluate(() => localStorage.getItem('brew:saved-searches'))).toBe(
+        '[{"id":"other","name":"Other profile","query":"keep me"}]',
+      );
+      expect(await other.evaluate(() => localStorage.getItem('brew:client-transfer'))).toBeNull();
+    } finally {
+      await otherProfile.close();
+    }
+    const backupWait = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download previous library', exact: true }).click();
+    const backup = await backupWait,
+      chunks: Buffer[] = [];
+    for await (const chunk of (await backup.createReadStream())!) chunks.push(chunk);
+    expect(
+      (await inspectNodeArchive(Buffer.concat(chunks))).manifest.clientState?.entries,
+    ).toContainEqual(['local', 'brew:saved-searches', before]);
+    await expect(page.getByRole('button', { name: 'Retry recovery', exact: true })).toBeVisible();
+    await page.reload();
+    const result = page.getByRole('region', { name: 'Library transfer result', exact: true });
+    await expect(result.getByRole('button', { name: 'Undo import', exact: true })).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem('brew:saved-searches'))).toBe(
+      incoming.entries[0]![2],
+    );
+    const changed = JSON.stringify([
+      { id: 'newer', name: 'A newer search', query: 'keep this edit' },
+    ]);
+    await page.evaluate((changed) => localStorage.setItem('brew:saved-searches', changed), changed);
+    await result.getByRole('button', { name: 'Undo import', exact: true }).click();
+    await expect(page.getByRole('alert')).toContainText('Browser data changed');
+    await page.getByRole('button', { name: 'Keep current library', exact: true }).click();
+    await expect(result).toContainText('Library imported.');
+    expect(await page.evaluate(() => localStorage.getItem('brew:saved-searches'))).toBe(changed);
+    expect(await page.evaluate(() => localStorage.getItem('brew:client-transfer'))).toBeNull();
+    expect(await (await page.request.get(f.origin + '/api/articles/42')).json()).toMatchObject({
+      title: 'Imported story',
+    });
+  } finally {
+    await f.close();
+  }
+});
+
+test('Undo restores durable browser data when both application and its local rollback fail', async ({
+  page,
+}) => {
+  const f = await instance({
+    version: 1,
+    entries: [
+      ['local', 'brew:saved-searches', '[{"id":"incoming","name":"Incoming","query":"after"}]'],
+    ],
+  });
+  try {
+    await page.addInitScript(() => {
+      const write = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        const remaining = Number(sessionStorage.getItem('fail-two-writes') ?? 0);
+        if (this === localStorage && key === 'brew:saved-searches' && remaining > 0) {
+          write.call(sessionStorage, 'fail-two-writes', String(remaining - 1));
+          throw new DOMException('Injected application and rollback failure', 'QuotaExceededError');
+        }
+        return write.call(this, key, value);
+      };
+    });
+    await page.goto(f.origin + '/settings/runs');
+    const before = '[{"id":"before","name":"Before","query":"private before"}]';
+    await page.evaluate((before) => {
+      localStorage.setItem('brew:saved-searches', before);
+      localStorage.setItem('brew:theme', 'light');
+    }, before);
+    await page.getByRole('button', { name: 'Import', exact: true }).click();
+    await page
+      .getByLabel('Brew archive', { exact: true })
+      .setInputFiles({ name: 'full.brew', mimeType: 'application/vnd.brew+zip', buffer: f.bytes });
+    await expect(page.getByRole('table', { name: 'Library replacement review' })).toBeVisible();
+    await page.evaluate(() => sessionStorage.setItem('fail-two-writes', '2'));
+    await page.getByRole('button', { name: 'Replace my library', exact: true }).click();
+    await expect(page.getByRole('alert')).toContainText('Browser data could not be restored');
+    expect(await page.evaluate(() => localStorage.getItem('brew:saved-searches'))).toBeNull();
+    await page.getByRole('button', { name: 'Undo import', exact: true }).click();
+    await expect(
+      page.getByRole('region', { name: 'Library transfer result', exact: true }),
+    ).toContainText('Library import undone.');
+    expect(await page.evaluate(() => localStorage.getItem('brew:saved-searches'))).toBe(before);
+    expect(await page.evaluate(() => localStorage.getItem('brew:theme'))).toBe('light');
+    expect(await page.evaluate(() => localStorage.getItem('brew:client-transfer'))).toBeNull();
+    expect(await (await page.request.get(f.origin + '/api/articles/42')).json()).toMatchObject({
+      title: 'Previous story',
     });
   } finally {
     await f.close();

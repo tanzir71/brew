@@ -4,6 +4,108 @@ export interface ArchiveClientState {
   version: 1;
   entries: ClientStateEntry[];
 }
+export interface ClientStateMetadata {
+  bytes: number;
+  entries: number;
+  recovery: boolean;
+  expectedEpoch?: string;
+}
+export interface ClientStateSnapshot extends ClientStateMetadata {
+  id: string;
+  ready: boolean;
+  nextPart: number;
+  expiresAt: string;
+}
+export interface ClientStatePage extends ClientStateSnapshot {
+  pieces: Array<{ part: number; hex: string }>;
+}
+export interface ClientStatePort {
+  begin(id: string, metadata: ClientStateMetadata): Promise<ClientStateSnapshot>;
+  put(id: string, start: number, pieces: string[]): Promise<ClientStateSnapshot>;
+  status(id: string): Promise<ClientStateSnapshot>;
+  page(id: string, start?: number, limit?: number): Promise<ClientStatePage>;
+}
+/** The same canonical wire image is reused by all transports and by conditional Undo. */
+export function* clientStateParts(bytes: Uint8Array) {
+  for (let offset = 0; offset < bytes.length; offset += 32768 * 8) {
+    const pieces: string[] = [];
+    for (let at = offset; at < Math.min(bytes.length, offset + 32768 * 8); at += 32768)
+      pieces.push(
+        Array.from(bytes.subarray(at, at + 32768), (byte) =>
+          byte.toString(16).padStart(2, '0'),
+        ).join(''),
+      );
+    yield { start: offset / 32768, pieces };
+  }
+}
+export async function stageClientState(
+  port: ClientStatePort,
+  id: string,
+  state: ArchiveClientState,
+  recovery = false,
+) {
+  const bytes = encodeClientState(state, recovery);
+  const existing = await port.begin(id, {
+    bytes: bytes.length,
+    entries: state.entries.length,
+    recovery,
+  });
+  for (const part of clientStateParts(bytes)) {
+    if (part.start < existing.nextPart && existing.nextPart < part.start + part.pieces.length) {
+      const count = existing.nextPart - part.start;
+      await port.put(id, part.start, part.pieces.slice(0, count));
+      await port.put(id, existing.nextPart, part.pieces.slice(count));
+      continue;
+    }
+    await port.put(id, part.start, part.pieces);
+  }
+  return id;
+}
+export async function readClientState(port: ClientStatePort, id: string, recovery = false) {
+  const snapshot = await port.status(id);
+  if (
+    !snapshot.ready ||
+    snapshot.id !== id ||
+    snapshot.recovery !== recovery ||
+    !Number.isSafeInteger(snapshot.bytes) ||
+    snapshot.bytes < 26 ||
+    snapshot.bytes > clientStateMaxBytes ||
+    snapshot.nextPart !== Math.ceil(snapshot.bytes / 32768) ||
+    !Number.isSafeInteger(snapshot.entries) ||
+    snapshot.entries < 0
+  )
+    throw new Error('The browser-data snapshot is unavailable or has the wrong scope.');
+  const bytes = new Uint8Array(snapshot.bytes);
+  let next = 0;
+  for (let start = 0; start < snapshot.nextPart; start += 8) {
+    const page = await port.page(id, start);
+    if (
+      !page.ready ||
+      page.id !== id ||
+      page.bytes !== snapshot.bytes ||
+      page.entries !== snapshot.entries ||
+      page.recovery !== recovery ||
+      page.nextPart !== snapshot.nextPart ||
+      page.pieces.length !== Math.min(8, snapshot.nextPart - start)
+    )
+      throw new Error('The browser-data snapshot changed during download.');
+    for (const piece of page.pieces) {
+      if (
+        piece.part !== next ||
+        piece.hex.length !== Math.min(32768, bytes.length - next * 32768) * 2 ||
+        !/^(?:[a-f0-9]{2})+$/.test(piece.hex)
+      )
+        throw new Error('The browser-data snapshot is incomplete.');
+      for (let at = 0; at < piece.hex.length; at += 2)
+        bytes[next * 32768 + at / 2] = parseInt(piece.hex.slice(at, at + 2), 16);
+      next++;
+    }
+  }
+  const state = decodeClientState(bytes, recovery);
+  if (state.entries.length !== snapshot.entries)
+    throw new Error('The browser-data snapshot has the wrong entry count.');
+  return state;
+}
 export const clientStateMaxBytes = 32 * 1024 * 1024;
 const localKeys = new Set([
   'brew:theme',
@@ -104,6 +206,8 @@ export interface ClientStateStream {
   entries: number;
   bytes: number;
   unicode: number;
+  unicodeValue: number;
+  pendingHigh: boolean;
   continuation: number;
   min: number;
   max: number;
@@ -119,6 +223,8 @@ export const newClientStateStream = (recovery = false): ClientStateStream => ({
   entries: 0,
   bytes: 0,
   unicode: 0,
+  unicodeValue: 0,
+  pendingHigh: false,
   continuation: 0,
   min: 128,
   max: 191,
@@ -146,6 +252,7 @@ export function consumeClientState(
     }
     if (byte >= 128) {
       valid(state.phase === 'value');
+      state.pendingHigh = false;
       if (byte >= 194 && byte <= 223) state.continuation = 1;
       else if (byte >= 224 && byte <= 239) {
         state.continuation = 2;
@@ -217,22 +324,39 @@ export function consumeClientState(
       case 'value-open':
         valid(char === '"');
         state.phase = 'value';
+        state.pendingHigh = false;
         break;
       case 'value':
         if (char === '"') state.phase = 'value-end';
         else if (char === '\\') state.phase = 'escape';
-        else valid(byte >= 32);
+        else {
+          valid(byte >= 32);
+          state.pendingHigh = false;
+        }
         break;
       case 'escape':
-        valid('"\\/bfnrtu'.includes(char));
+        valid('"\\bfnrtu'.includes(char));
         if (char === 'u') {
           state.unicode = 4;
+          state.unicodeValue = 0;
           state.phase = 'unicode';
-        } else state.phase = 'value';
+        } else {
+          state.phase = 'value';
+          state.pendingHigh = false;
+        }
         break;
       case 'unicode':
-        valid(/^[0-9a-f]$/i.test(char));
-        if (--state.unicode === 0) state.phase = 'value';
+        valid(/^[0-9a-f]$/.test(char));
+        state.unicodeValue = state.unicodeValue * 16 + parseInt(char, 16);
+        if (--state.unicode === 0) {
+          const code = state.unicodeValue;
+          valid(
+            (code < 32 && ![8, 9, 10, 12, 13].includes(code)) || (code >= 0xd800 && code <= 0xdfff),
+          );
+          valid(!(state.pendingHigh && code >= 0xdc00 && code <= 0xdfff));
+          state.pendingHigh = code >= 0xd800 && code <= 0xdbff;
+          state.phase = 'value';
+        }
         break;
       case 'value-end':
         valid(char === ']');

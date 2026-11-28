@@ -154,6 +154,9 @@ test('navigates Today, All, Starred, folders, and feeds from the sidebar', async
   )
     await page.locator('summary[aria-label="Reader options"]').click();
   await page.getByLabel('Read on scroll').check();
+  await expect(
+    page.getByRole('region', { name: 'Reader preferences result', exact: true }),
+  ).toContainText('Read on scroll saved in this browser.');
   expect(await page.evaluate(() => localStorage.getItem('brew:mark-read-on-scroll'))).toBe('true');
   await page
     .getByTestId('virtual-article-list')

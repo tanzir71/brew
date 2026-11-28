@@ -118,8 +118,8 @@ export function SavedSearchList({ action }: { action: Searches }) {
               </button>
               <Button
                 data-brew-action="confirm-delete-search"
-                onClick={() => {
-                  if (action.remove(intent.search)) {
+                onClick={async () => {
+                  if (await action.remove(intent.search)) {
                     focusAfter.current = 'result';
                     setIntent(null);
                   }
@@ -195,9 +195,9 @@ export function SavedSearchList({ action }: { action: Searches }) {
             ref={undo}
             data-brew-action="undo-search"
             className="min-h-6"
-            onClick={() => {
+            onClick={async () => {
               const id = action.receipt!.search.id;
-              if (action.undo()) focusAfter.current = id;
+              if (await action.undo()) focusAfter.current = id;
             }}
           >
             Undo deletion of “{action.receipt.search.name}”
@@ -222,11 +222,11 @@ export function SaveSearchDialog({
   return (
     <ModalSheet open title="Save search" onClose={onClose} initialFocusRef={input}>
       <form
-        onSubmit={(event) => {
+        onSubmit={async (event) => {
           event.preventDefault();
           if (!name.trim() || !query.trim()) return;
           if (
-            action.save({
+            await action.save({
               id: crypto.randomUUID(),
               name: name.trim(),
               query,

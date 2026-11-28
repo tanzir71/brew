@@ -135,13 +135,15 @@ async function operate(operation: Operation): Promise<unknown> {
     case 'export':
       return engine.image();
     case 'archive-snapshot':
-      return engine.archiveRows();
+      return engine.archiveRows(operation.stateRef);
     case 'archive-replace':
       return engine.replaceArchive(operation.rows);
     case 'archive-journal':
       return engine.archiveOperation(operation.operation);
+    case 'archive-client-state':
+      return engine.clientStateOperation(operation.operation);
     case 'archive-renew':
-      return engine.archiveScope(true);
+      return engine.archiveScope(operation.renew !== false);
   }
 }
 

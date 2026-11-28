@@ -8,6 +8,10 @@ import {
   type Preference,
 } from '../browserPreferences';
 import { navigationLinks } from '../navigationHref';
+import { captureClientState } from '../archiveClientState';
+import { stageClientState } from '@brew/core/archive-client-state';
+import { archiveClientStatePort } from '../archive/client';
+import { clientNonce, withClientStateWrite } from '../archive/intent';
 
 type Pending = { kind: 'confirm' | 'undo'; id: string };
 class TransferRequestError extends Error {
@@ -232,10 +236,11 @@ export function useArchiveTransfer(capabilities?: Capabilities) {
         let value: ArchiveReview;
         if (staged) {
           const { reviewStagedArchive } = await import('../archive/staged');
-          value = await reviewStagedArchive(selected, current, abort.signal);
+          value = await reviewStagedArchive(selected, current, abort.signal, 1);
         } else {
           const form = new FormData();
           form.set('file', selected);
+          form.set('clientProtocol', '1');
           if (current) form.set('preferences', JSON.stringify(current));
           value = await json<ArchiveReview>('/api/archive/review', {
             method: 'POST',
@@ -243,6 +248,10 @@ export function useArchiveTransfer(capabilities?: Capabilities) {
             signal: abort.signal,
           });
         }
+        if (value.client?.protocol !== 1)
+          throw new Error(
+            'Update Brew before importing this archive with its complete browser data.',
+          );
         if (!abort.signal.aborted) {
           setReview(value);
           setReceipt(null);
@@ -282,31 +291,35 @@ export function useArchiveTransfer(capabilities?: Capabilities) {
     setBusy('export');
     setError('');
     try {
-      let bytes: Blob;
-      if (staged) {
-        const { exportStagedArchive } = await import('../archive/staged');
-        bytes = await exportStagedArchive(preferences());
-      } else {
-        const response = await fetch('/api/archive/export', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ preferences: preferences() }),
-          cache: 'no-store',
-        });
-        if (!response.ok) {
-          const value = await response.json();
-          throw new Error(value.error ?? 'Could not export the library.');
+      await withClientStateWrite(async () => {
+        const state = captureClientState({ local: localStorage });
+        const stateRef = await stageClientState(archiveClientStatePort, clientNonce(), state);
+        let bytes: Blob;
+        if (staged) {
+          const { exportStagedArchive } = await import('../archive/staged');
+          bytes = await exportStagedArchive(preferences(), undefined, stateRef);
+        } else {
+          const response = await fetch('/api/archive/export', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ preferences: preferences(), clientState: stateRef }),
+            cache: 'no-store',
+          });
+          if (!response.ok) {
+            const value = await response.json();
+            throw new Error(value.error ?? 'Could not export the library.');
+          }
+          bytes = await response.blob();
         }
-        bytes = await response.blob();
-      }
-      download(bytes, 'brew.brew');
-      const stamp = new Date().toISOString();
-      setLastExport(stamp);
-      try {
-        localStorage.setItem('brew:last-export', stamp);
-      } catch {
-        /* Export is independent of optional history storage. */
-      }
+        download(bytes, 'brew.brew');
+        const stamp = new Date().toISOString();
+        setLastExport(stamp);
+        try {
+          localStorage.setItem('brew:last-export', stamp);
+        } catch {
+          /* Export is independent of optional history storage. */
+        }
+      });
     } catch (error) {
       if (active.current) setError(message(error));
     } finally {
@@ -356,8 +369,33 @@ export function useArchiveTransfer(capabilities?: Capabilities) {
     cancel,
     exportFile,
     refresh: () => setVersion((value) => value + 1),
-    confirm: () => review && mutate({ kind: 'confirm', id: review.id }),
-    undo: () => receipt && mutate({ kind: 'undo', id: receipt.id }),
+    confirm: async () => {
+      if (!review) return;
+      setBusy('confirm');
+      setError('');
+      try {
+        const { confirmWithClientState } = await import('../archive/recovery');
+        await confirmWithClientState(base, review);
+      } catch (error) {
+        if (active.current) setError(message(error));
+      } finally {
+        if (active.current) setBusy('');
+      }
+    },
+    undo: async () => {
+      if (!receipt) return;
+      if (!receipt.clientState) return mutate({ kind: 'undo', id: receipt.id });
+      setBusy('undo');
+      setError('');
+      try {
+        const { undoWithClientState } = await import('../archive/recovery');
+        await undoWithClientState(base, receipt.id);
+      } catch (error) {
+        if (active.current) setError(message(error));
+      } finally {
+        if (active.current) setBusy('');
+      }
+    },
     retry: () => (pending ? mutate(pending) : file.current ? preview(file.current) : exportFile()),
     check: () => pending && recover(pending),
     reopen,

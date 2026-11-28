@@ -1,4 +1,4 @@
-import type { ArchiveManifest } from './archive.js';
+import type { ArchiveManifest, ArchiveDescriptor as ArchiveHeader } from './archive.js';
 
 export const archiveCellBytes = 32768;
 export type ArchiveValue = string | number | null;
@@ -32,12 +32,15 @@ export interface ArchiveSnapshot {
   layout: SnapshotLayout;
   createdAt: string;
   preferences?: Record<string, string>;
+  clientState?: { ref: string; recovery: boolean };
 }
 export interface ArchiveUpload {
-  manifest: ArchiveManifest;
+  manifest: ArchiveHeader;
   counts: Record<string, number>;
   sequences: Array<[string, number]>;
   preferences?: Record<string, string>;
+  clientProtocol?: 1;
+  clientState?: string;
 }
 export type ArchiveDescriptor = number | null | ['text', number];
 export interface ArchiveCell {

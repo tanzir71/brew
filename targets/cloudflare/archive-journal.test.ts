@@ -14,6 +14,9 @@ import { archiveCellBytes } from '../../packages/core/src/archive-transfer.js';
 import {
   encodeClientState,
   decodeClientState,
+  stageClientState,
+  readClientState,
+  type ClientStatePort,
 } from '../../packages/core/src/archive-client-state.js';
 import type { ClientStateSnapshot } from '../../packages/db/src/archive-client-state.js';
 
@@ -34,6 +37,12 @@ async function call<T = unknown>(method: string, ...args: unknown[]): Promise<T>
   return result.value;
 }
 const stage = (key = id()) => call<{ id: string }>('stage', key, upload, incoming.rows);
+const clientPort: ClientStatePort = {
+  begin: (id, metadata) => call('client.begin', id, metadata),
+  put: (id, start, pieces) => call('client.put', id, start, pieces),
+  status: (id) => call('client.status', id),
+  page: (id, start = 0, limit = 8) => call('client.page', id, start, limit),
+};
 beforeAll(async () => {
   const bundled = await build({
     entryPoints: [fileURLToPath(new URL('./test/archive-worker.ts', import.meta.url))],
@@ -241,6 +250,84 @@ it('rejects format-two import until the complete client-state owner workflow is 
   });
 });
 
+it('binds complete browser state in real D1, starts Undo only after acknowledgement and restores the before snapshot across namespace changes', async () => {
+  const sourceState = {
+    version: 1 as const,
+    entries: [
+      [
+        'local',
+        'brew:saved-searches',
+        JSON.stringify([{ id: 'private', name: '検索', query: 'λ😀'.repeat(12000) }]),
+      ],
+      ['local', 'brew:theme', 'dark'],
+    ] as ['local', string, string][],
+  };
+  const beforeState = {
+    version: 1 as const,
+    entries: [
+      ['local', 'brew:theme', 'light'],
+      ['session', 'brew:saved-search-undo', '{"search":"before"}'],
+    ] as ['local' | 'session', string, string][],
+  };
+  const incomingRef = await stageClientState(clientPort, id(), sourceState),
+    beforeRef = await stageClientState(clientPort, id(), beforeState, true),
+    nonce = id();
+  await call(
+    'stage',
+    nonce,
+    {
+      ...upload,
+      manifest: { ...upload.manifest, version: 2 },
+      clientProtocol: 1,
+      clientState: incomingRef,
+    },
+    incoming.rows,
+  );
+  const review = await call<ArchiveReview>('review', nonce);
+  expect(review.client?.incoming).toBe(incomingRef);
+  const receipt = await call<ArchiveReceipt>('confirm', nonce, true, { before: beforeRef });
+  expect(receipt.clientState).toMatchObject({ ref: incomingRef, pending: true });
+  stamp += 120000;
+  expect(await call('confirm', nonce, true, { before: beforeRef })).toEqual(receipt);
+  const bad = await stageClientState(
+    clientPort,
+    id(),
+    { version: 1, entries: [['local', 'brew:theme', 'no']] },
+    true,
+  );
+  await expect(call('acknowledge', nonce, bad)).rejects.toMatchObject({ status: 409 });
+  const applied = await stageClientState(clientPort, id(), sourceState, true);
+  await database
+    .prepare(
+      "CREATE TRIGGER reject_archive BEFORE UPDATE OF expires_at ON __brew_archive_jobs WHEN NEW.kind='import' BEGIN SELECT RAISE(ABORT,'late acknowledgement failure'); END",
+    )
+    .run();
+  await expect(call('acknowledge', nonce, applied)).rejects.toThrow(/late acknowledgement failure/);
+  expect(await call('status', nonce)).toEqual(receipt);
+  await database.prepare('DROP TRIGGER reject_archive').run();
+  const ack = await call<ArchiveReceipt>('acknowledge', nonce, applied);
+  expect(ack.clientState?.pending).toBe(false);
+  expect(Date.parse(ack.expiresAt)).toBe(stamp + 30000);
+  expect(await call('acknowledge', nonce, applied)).toEqual(ack);
+  await expect(call('undo', nonce, bad)).rejects.toMatchObject({ status: 409 });
+  await call('cancel', nonce, bad);
+  await call('cancel', nonce, bad);
+  await expect(call('undo', nonce, bad)).rejects.toMatchObject({ status: 409 });
+  const undone = await call<ArchiveReceipt>('undo', nonce, applied);
+  expect(undone.clientState).toMatchObject({ ref: beforeRef, pending: true });
+  expect(await readClientState(clientPort, beforeRef, true)).toEqual(beforeState);
+  expect(await call('previous', nonce)).toMatchObject({
+    clientState: { ref: beforeRef, recovery: true },
+  });
+  const restored = await stageClientState(clientPort, id(), beforeState, true);
+  const completed = await call<ArchiveReceipt>('acknowledge', nonce, restored);
+  expect(completed.clientState?.pending).toBe(false);
+  expect(Date.parse(completed.expiresAt)).toBe(stamp);
+  expect(await database.prepare('SELECT title FROM articles').first()).toEqual({
+    title: 'Previous letter',
+  });
+}, 15000);
+
 it('stages a real archive, reviews without replacing, confirms once, reopens receipts and conditionally undoes', async () => {
   const staged = await stage();
   const beforeEpoch = (await new CloudflareStorage(database).libraryScope.identity()).epoch;
@@ -306,6 +393,8 @@ it('rejects stale review and late Undo without overwriting newer writes; keeps t
   await database.prepare("UPDATE articles SET raw_html='Newer before' WHERE id=42").run();
   await expect(call('confirm', staged.id, true)).rejects.toMatchObject({ status: 409 });
   await call('cancel', staged.id);
+  await expect(call('cancel', staged.id)).resolves.toBeUndefined();
+  await expect(call('begin', staged.id, upload)).rejects.toMatchObject({ status: 409 });
   const next = await stage();
   await call('review', next.id);
   await call('confirm', next.id, true);

@@ -1,6 +1,7 @@
 import type { StagedArchivePort } from '../../../packages/api/src/staged-archive-port.js';
 import { CloudflareArchiveJournal } from './archive-journal.js';
 import type { CloudflareStorage } from './storage.js';
+import { CloudflareClientStateStore } from './archive-client-state.js';
 export function cloudflareArchivePort(
   storage: CloudflareStorage,
   now: () => number,
@@ -8,6 +9,8 @@ export function cloudflareArchivePort(
   const journal = new CloudflareArchiveJournal(storage, now),
     snapshots = journal.snapshots;
   return {
+    clientState: new CloudflareClientStateStore(storage, now),
+    acknowledge: journal.acknowledge.bind(journal),
     putCellPage: journal.putCellPage.bind(journal),
     cellPage: snapshots.cellPage.bind(snapshots),
     export: journal.export.bind(journal),

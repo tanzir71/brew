@@ -50,6 +50,7 @@ export default {
             'review',
             'confirm',
             'undo',
+            'acknowledge',
             'status',
             'recent',
             'previous',

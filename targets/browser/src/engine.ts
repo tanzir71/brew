@@ -9,6 +9,11 @@ import {
   type ArchiveRows,
 } from '../../../packages/db/src/archive-sql.js';
 import { wasmArchiveSql } from '../../../packages/db/src/wasm-archive.js';
+import { assertClientStateScope } from '../../../packages/db/src/archive-client-binding.js';
+import {
+  ArchiveClientStateStore,
+  clientStateSql,
+} from '../../../packages/db/src/archive-client-state.js';
 import {
   LibraryFence,
   libraryEpoch,
@@ -88,12 +93,14 @@ export class BrowserSqliteEngine {
     return openSqliteImage(sqlite3, image);
   }
 
-  archiveRows() {
+  archiveRows(stateRef?: string) {
     if (this.transactionOpen) throw new Error('Cannot archive an unfinished transaction.');
     this.connection.exec('BEGIN');
     try {
       const connection = wasmArchiveSql(this.connection);
       this.fence?.assertCurrent();
+      if (stateRef)
+        assertClientStateScope(connection, stateRef, false, libraryEpoch(connection), Date.now());
       const result = captureArchiveRows(connection, connection);
       this.connection.exec('COMMIT');
       return result;
@@ -132,11 +139,18 @@ export class BrowserSqliteEngine {
         journal.cleanup();
         switch (operation.kind) {
           case 'review':
-            return journal.review(operation.rows, operation.manifest, operation.preferences);
+            return journal.review(
+              operation.rows,
+              operation.manifest,
+              operation.preferences,
+              operation.client,
+            );
           case 'confirm':
-            return journal.confirm(operation.id, operation.confirmed);
+            return journal.confirm(operation.id, operation.confirmed, operation.client);
           case 'undo':
-            return journal.undo(operation.id);
+            return journal.undo(operation.id, operation.currentClientState);
+          case 'acknowledge':
+            return journal.acknowledge(operation.id, operation.applied);
           case 'status':
             return journal.status(operation.id);
           case 'recent':
@@ -145,9 +159,10 @@ export class BrowserSqliteEngine {
             return {
               rows: journal.previous(operation.id),
               preferences: journal.previousPreferences(operation.id),
+              clientStateRef: journal.previousClientState(operation.id),
             };
           case 'cancel':
-            return journal.cancel(operation.id);
+            return journal.cancel(operation.id, operation.currentClientState);
         }
       };
       const value = this.fence ? this.fence.privileged(work) : work();
@@ -157,6 +172,43 @@ export class BrowserSqliteEngine {
         this.checkpoint = image;
       }
       return value;
+    } catch (error) {
+      this.restoreCheckpoint();
+      throw error;
+    }
+  }
+
+  /** Private state admission is durable before a caller may use its snapshot reference. */
+  async clientStateOperation(
+    operation: import('./protocol.js').ClientStateOperation,
+  ): Promise<unknown> {
+    if (this.transactionOpen)
+      throw new Error('Cannot transfer browser data during an unfinished transaction.');
+    const before = this.sqlite3.capi.sqlite3_total_changes(this.connection);
+    // Control tables are outside the personal-table fence; each upload has its own atomic epoch guard.
+    const store = new ArchiveClientStateStore(clientStateSql(wasmArchiveSql(this.connection)));
+    try {
+      let result: unknown;
+      switch (operation.kind) {
+        case 'begin':
+          result = await store.begin(operation.id, operation.metadata);
+          break;
+        case 'put':
+          result = await store.put(operation.id, operation.start, operation.pieces);
+          break;
+        case 'status':
+          result = await store.status(operation.id);
+          break;
+        case 'page':
+          result = await store.page(operation.id, operation.start, operation.limit);
+          break;
+      }
+      if (this.save && before !== this.sqlite3.capi.sqlite3_total_changes(this.connection)) {
+        const image = this.sqlite3.capi.sqlite3_js_db_export(this.connection);
+        await this.save(image);
+        this.checkpoint = image;
+      }
+      return result;
     } catch (error) {
       this.restoreCheckpoint();
       throw error;

@@ -150,8 +150,8 @@ export class BrowserDatabase {
   exportBytes(): Promise<Uint8Array<ArrayBuffer>> {
     return this.enqueue(() => this.channel.request({ kind: 'export' }));
   }
-  archiveRows(): Promise<ArchiveRows> {
-    return this.enqueue(() => this.channel.request({ kind: 'archive-snapshot' }));
+  archiveRows(stateRef?: string): Promise<ArchiveRows> {
+    return this.enqueue(() => this.channel.request({ kind: 'archive-snapshot', stateRef }));
   }
   /** Quiesce the owning services first, then close/reopen this connection before resuming them. */
   replaceArchive(rows: ArchiveRows): Promise<void> {
@@ -160,6 +160,18 @@ export class BrowserDatabase {
   /** Owner-only commands remain available after replacement for durable recovery. */
   archiveOperation<T>(operation: ArchiveJournalOperation): Promise<T> {
     return this.enqueue(() => this.channel.request({ kind: 'archive-journal', operation }));
+  }
+  clientStateOperation<T>(operation: import('./protocol.js').ClientStateOperation): Promise<T> {
+    return this.enqueue(() => this.channel.request({ kind: 'archive-client-state', operation }));
+  }
+  refreshArchiveScope(): Promise<void> {
+    return this.enqueue(async () => {
+      const scope = await this.channel.request<ArchiveScope>({
+        kind: 'archive-renew',
+        renew: false,
+      });
+      Object.assign(this.archiveScope, scope);
+    });
   }
   /** Retire this public scope without releasing the worker's lifetime Web Lock. */
   renewArchiveScope(): Promise<BrowserDatabase> {

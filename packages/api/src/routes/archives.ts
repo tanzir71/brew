@@ -1,9 +1,12 @@
 import type { Context, Hono } from 'hono';
 import { ArchiveError, archivePreferences } from '../../../core/src/archive.js';
 import type { ApiServices } from '../ports.js';
-import { body, json } from '../http.js';
-import { documented, response, errors, jsonBody } from '../openapi.js';
+import { json } from '../http.js';
+import { documented, response, errors, jsonBody, query } from '../openapi.js';
 import { object, str, bool } from '../openapi-schemas.js';
+import { registerArchiveClientStateRoutes } from './archive-client-state.js';
+import { archiveInput } from './archive-body.js';
+import type { ArchiveClientConfirmation } from '../../../core/src/archive.js';
 
 export function archiveOwnerBoundary(request: Request, publicUrl?: string) {
   const url = new URL(request.url),
@@ -50,6 +53,7 @@ export const receiptSchema = object(
     canUndo: bool,
     preferences: { type: 'object', additionalProperties: { type: 'string' } },
     restartRequired: bool,
+    clientState: object({ ref: str, epoch: str, pending: bool, before: str, incoming: str }),
   },
   ['id', 'status', 'completedAt', 'expiresAt', 'canUndo'],
 );
@@ -78,13 +82,21 @@ export function registerArchiveRoutes(
       archiveOwnerBoundary(c.req.raw, services.outputBaseUrl);
       if (
         !services.archives &&
-        !(services.stagedArchives && c.req.path.startsWith('/api/archive/staged/'))
+        !(
+          services.stagedArchives &&
+          (c.req.path.startsWith('/api/archive/staged/') ||
+            c.req.path.startsWith('/api/archive/client-state/'))
+        )
       )
         throw new ArchiveError(501, 'Full-library transfer is not available here yet.');
       await next();
       return c.res;
     });
   });
+  registerArchiveClientStateRoutes(
+    app,
+    services.archives?.clientState ?? services.stagedArchives?.clientState,
+  );
   const download = (c: Context, bytes: Uint8Array, previous = false) =>
     c.body(new Uint8Array(bytes), 200, {
       'Content-Type': 'application/vnd.brew+zip',
@@ -94,7 +106,13 @@ export function registerArchiveRoutes(
     '/api/archive/export',
     documented('Library transfer', 'Export the complete private library', {
       requestBody: jsonBody(
-        object({ preferences: { type: 'object', additionalProperties: { type: 'string' } } }, []),
+        object(
+          {
+            preferences: { type: 'object', additionalProperties: { type: 'string' } },
+            clientState: str,
+          },
+          [],
+        ),
       ),
       responses: {
         200: response(archiveFile, 'Private Brew archive', 'application/vnd.brew+zip'),
@@ -102,9 +120,16 @@ export function registerArchiveRoutes(
       },
     }),
     (c) =>
-      guarded(c, async () =>
-        download(c, await services.archives!.export(readPreferences((await body(c))?.preferences))),
-      ),
+      guarded(c, async () => {
+        const value = await archiveInput(c);
+        return download(
+          c,
+          await services.archives!.export(
+            readPreferences(value.preferences),
+            value.clientState as string | undefined,
+          ),
+        );
+      }),
   );
   app.post(
     '/api/archive/review',
@@ -116,7 +141,9 @@ export function registerArchiveRoutes(
           required: true,
           content: {
             'multipart/form-data': {
-              schema: object({ file: archiveFile, preferences: str }, ['file']),
+              schema: object({ file: archiveFile, preferences: str, clientProtocol: str }, [
+                'file',
+              ]),
             },
           },
         },
@@ -141,6 +168,9 @@ export function registerArchiveRoutes(
         }
         const file = form.get('file'),
           preferences = form.get('preferences');
+        const protocol = form.get('clientProtocol');
+        if (protocol !== null && protocol !== '1')
+          throw new ArchiveError(400, 'Use a supported browser-data transfer protocol.');
         if (!(file instanceof File)) throw new ArchiveError(400, 'Choose a .brew archive file.');
         if (file.size > services.archives!.maxUploadBytes)
           throw new ArchiveError(
@@ -160,6 +190,7 @@ export function registerArchiveRoutes(
           review = await services.archives!.review(
             new Uint8Array(await file.arrayBuffer()),
             values,
+            protocol === '1' ? 1 : undefined,
           );
         } catch (error) {
           if (error instanceof ArchiveError) throw error;
@@ -199,14 +230,26 @@ export function registerArchiveRoutes(
       'Confirm the reviewed replacement; retries reuse the durable receipt',
       {
         parameters: [archivePath],
-        requestBody: jsonBody(object({ confirm: bool })),
+        requestBody: jsonBody(
+          object({ confirm: bool, client: object({ before: str, incoming: str }, ['before']) }, [
+            'confirm',
+          ]),
+        ),
         responses: { 200: response(receiptSchema), ...errors(400, 403, 404, 409, 410, 428, 501) },
       },
     ),
     (c) =>
-      guarded(c, async () =>
-        json(c, await services.archives!.confirm(c.req.param('id'), (await body(c))?.confirm)),
-      ),
+      guarded(c, async () => {
+        const value = await archiveInput(c);
+        return json(
+          c,
+          await services.archives!.confirm(
+            c.req.param('id'),
+            value.confirm,
+            value.client as ArchiveClientConfirmation | undefined,
+          ),
+        );
+      }),
   );
   app.post(
     '/api/archive/:id/undo',
@@ -215,20 +258,54 @@ export function registerArchiveRoutes(
       'Restore the previous library when it has not changed since import',
       {
         parameters: [archivePath],
+        requestBody: jsonBody(object({ currentClientState: str }, [])),
         responses: { 200: response(receiptSchema), ...errors(400, 403, 404, 409, 410, 501) },
       },
     ),
-    (c) => guarded(c, async () => json(c, await services.archives!.undo(c.req.param('id')))),
+    (c) =>
+      guarded(c, async () =>
+        json(
+          c,
+          await services.archives!.undo(
+            c.req.param('id'),
+            (await archiveInput(c)).currentClientState as string | undefined,
+          ),
+        ),
+      ),
+  );
+  app.post(
+    '/api/archive/:id/acknowledge',
+    documented(
+      'Library transfer',
+      'Acknowledge exact browser-data application before starting the Undo window',
+      {
+        parameters: [archivePath],
+        requestBody: jsonBody(object({ applied: str })),
+        responses: { 200: response(receiptSchema), ...errors(400, 403, 404, 409, 410, 413, 501) },
+      },
+    ),
+    (c) =>
+      guarded(c, async () => {
+        if (!services.archives?.acknowledge)
+          throw new ArchiveError(501, 'Browser-data recovery is unavailable here.');
+        return json(
+          c,
+          await services.archives.acknowledge(
+            c.req.param('id'),
+            (await archiveInput(c)).applied as string,
+          ),
+        );
+      }),
   );
   app.delete(
     '/api/archive/:id',
-    documented('Library transfer', 'Cancel an unused archive review', {
-      parameters: [archivePath],
+    documented('Library transfer', 'Cancel an unused review or uncommitted client Undo', {
+      parameters: [archivePath, query('currentClientState', archivePath.schema)],
       responses: { 200: response(object({ ok: bool })), ...errors(400, 403, 404, 409, 501) },
     }),
     (c) =>
       guarded(c, async () => {
-        await services.archives!.cancel(c.req.param('id'));
+        await services.archives!.cancel(c.req.param('id'), c.req.query('currentClientState'));
         return json(c, { ok: true });
       }),
   );

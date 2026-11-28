@@ -26,7 +26,7 @@ export function WebMcpPreferences() {
         <Toggle
           label="In-page tools (WebMCP)"
           hideLabel
-          checked={available && preferences.values.webmcp === 'true'}
+          checked={available && preferences.inputValues.webmcp === 'true'}
           disabled={!available}
           descriptionId="webmcp-description"
           action="set-webmcp"

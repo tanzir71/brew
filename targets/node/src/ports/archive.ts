@@ -91,12 +91,14 @@ function canonical(names?: string[]) {
 export async function exportNodeArchive(
   database: BrewDatabase,
   metadata: Omit<ArchiveMetadata, 'source' | 'migrations'>,
+  admit?: (sql: ArchiveSql) => void,
 ) {
   const normalized = canonical();
   try {
     const source = nativeArchiveSql(database.sqlite);
     let rows!: ArchiveRows;
     source.transaction(() => {
+      admit?.(source);
       rows = captureArchiveRows(source, normalized.connection);
     });
     replaceArchiveRows(normalized.connection, rows);

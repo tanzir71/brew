@@ -23,7 +23,7 @@ export function AgentPreferences({ compact = false }: { compact?: boolean }) {
           <Toggle
             label="Agent-friendly mode"
             hideLabel
-            checked={preferences.values.agentMode === 'true'}
+            checked={preferences.inputValues.agentMode === 'true'}
             className="agent-mode-toggle"
             action="set-agent-mode"
             descriptionId={descriptionId}

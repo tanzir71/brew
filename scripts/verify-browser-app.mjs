@@ -1,4 +1,4 @@
-/* global window, document, fetch, localStorage, sessionStorage, Request, getComputedStyle */
+/* global window, document, fetch, localStorage, sessionStorage, Request, getComputedStyle, performance */
 import { Buffer } from 'node:buffer';
 import AxeBuilder from '@axe-core/playwright';
 import { URL } from 'node:url';
@@ -317,7 +317,65 @@ try {
         assert.equal(button.iconHeight, 16);
         assert.equal(button.naturalWidth, 16);
       }
-      await page.evaluate(() => localStorage.setItem('brew:theme', 'dark'));
+      const portableEntries = [
+        ['brew:theme', 'dark'],
+        [
+          'brew:saved-searches',
+          JSON.stringify([
+            { id: 'portable', name: 'Portable search', query: 'café λ😀 '.repeat(16000) },
+          ]),
+        ],
+        [
+          'brew:reading-prefs',
+          JSON.stringify({
+            font: 'sans',
+            width: 'wide',
+            lineHeight: 'compact',
+            future: 'exact\0λ\ud800',
+          }),
+        ],
+        ['brew:density:feed:42', 'cards'],
+        ['brew:calm', 'true'],
+        ['brew:sidebar-collapsed', 'true'],
+      ];
+      await page.evaluate((entries) => {
+        for (const [key, value] of entries) localStorage.setItem(key, value);
+        localStorage.setItem('brew:relay-token', 'keep-local');
+      }, portableEntries);
+      await page.evaluate(() => {
+        window.__archiveRequests = [];
+        window.__archiveClicks = [];
+        const delegate = window.fetch.bind(window);
+        window.fetch = async (input, init) => {
+          const url = input instanceof Request ? input.url : String(input);
+          if (!url.includes('/api/archive/')) return delegate(input, init);
+          const entry = { url, method: init?.method ?? 'GET', started: performance.now() };
+          window.__archiveRequests.push(entry);
+          try {
+            const response = await delegate(input, init);
+            entry.status = response.status;
+            entry.ms = performance.now() - entry.started;
+            if (!response.ok) entry.error = await response.clone().text();
+            return response;
+          } catch (error) {
+            entry.error = String(error);
+            entry.ms = performance.now() - entry.started;
+            throw error;
+          }
+        };
+        const button = document.querySelector('[data-brew-action="export-library"]');
+        for (const name of ['pointerdown', 'click'])
+          button.addEventListener(
+            name,
+            () =>
+              window.__archiveClicks.push({
+                name,
+                at: performance.now(),
+                disabled: button.disabled,
+              }),
+            { once: true },
+          );
+      });
       const [downloaded] = await Promise.all([
         page.waitForEvent('download'),
         page.getByRole('button', { name: 'Export .brew file', exact: true }).click(),
@@ -327,6 +385,16 @@ try {
       const archive = Buffer.concat(archiveChunks);
       const native = await inspectNodeArchive(archive);
       assert.equal(native.manifest.source, 'browser');
+      assert.equal(native.manifest.version, 2);
+      assert(native.manifest.clientState);
+      const portableState = new Map(
+        native.manifest.clientState.entries.map(([scope, key, value]) => {
+          assert.equal(scope, 'local');
+          return [key, value];
+        }),
+      );
+      for (const [key, value] of portableEntries) assert.equal(portableState.get(key), value, key);
+      assert(!portableState.has('brew:relay-token'));
       assert.equal(native.manifest.preferences.theme, 'dark');
       assert.equal(native.counts.articles, 13);
       await page.evaluate(() => localStorage.setItem('brew:theme', 'light'));
@@ -369,6 +437,31 @@ try {
       await expect(page.getByRole('button', { name: 'Import', exact: true })).toBeFocused();
       assert((await api(page, '/api/articles/' + id)).value.readAt);
       archiveDialog = await chooseArchive();
+      // These edits happen after review: Undo must preserve the confirmation-time snapshot.
+      const beforeEntries = [
+        ['brew:theme', 'light'],
+        [
+          'brew:saved-searches',
+          JSON.stringify([{ id: 'before', name: 'Before confirmation', query: 'previous search' }]),
+        ],
+        ['brew:reading-prefs', '{"font":"serif","unknown":"before"}'],
+        ['brew:density:feed:7', 'title'],
+        ['brew:calm', 'false'],
+        ['brew:sidebar-collapsed', 'false'],
+      ];
+      const previousSession = JSON.stringify({
+        search: { id: 'deleted', name: 'Recover deletion', query: 'private query' },
+        index: 0,
+        expiresAt: Date.now() + 86400000,
+      });
+      await page.evaluate(
+        ({ entries, undo }) => {
+          for (const [key, value] of entries) localStorage.setItem(key, value);
+          localStorage.removeItem('brew:density:feed:42');
+          sessionStorage.setItem('brew:saved-search-undo', undo);
+        },
+        { entries: beforeEntries, undo: previousSession },
+      );
       await page.evaluate(() => {
         const delegate = window.fetch.bind(window);
         window.fetch = async (input, init) => {
@@ -396,6 +489,24 @@ try {
         transferResult.getByRole('button', { name: 'Undo import', exact: true }),
       ).toBeVisible();
       await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+      const applied = await page.evaluate(
+        (keys) => ({
+          values: keys.map((key) => localStorage.getItem(key)),
+          removed: localStorage.getItem('brew:density:feed:7'),
+          session: sessionStorage.getItem('brew:saved-search-undo'),
+          secret: localStorage.getItem('brew:relay-token'),
+          intent: localStorage.getItem('brew:client-transfer'),
+        }),
+        portableEntries.map(([key]) => key),
+      );
+      assert.deepEqual(
+        applied.values,
+        portableEntries.map(([, value]) => value),
+      );
+      assert.equal(applied.removed, null);
+      assert.equal(applied.session, null);
+      assert.equal(applied.secret, 'keep-local');
+      assert.equal(applied.intent, null);
       assert.equal(
         await page.evaluate(() => sessionStorage.getItem('archive-confirm-attempts')),
         '1',
@@ -405,12 +516,70 @@ try {
       await expect(
         transferResult.getByRole('button', { name: 'Undo import', exact: true }),
       ).toBeEnabled();
-      await transferResult.getByRole('button', { name: 'Undo import', exact: true }).click();
+      // Undo reopens the database and reloads the document before the durable result is shown.
+      await Promise.all([
+        page.waitForEvent('load'),
+        transferResult.getByRole('button', { name: 'Undo import', exact: true }).click(),
+      ]);
       await expect(transferResult).toContainText('Library import undone.');
       await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+      const restored = await page.evaluate(
+        (keys) => ({
+          values: keys.map((key) => localStorage.getItem(key)),
+          removed: localStorage.getItem('brew:density:feed:42'),
+          session: sessionStorage.getItem('brew:saved-search-undo'),
+          secret: localStorage.getItem('brew:relay-token'),
+          intent: localStorage.getItem('brew:client-transfer'),
+        }),
+        beforeEntries.map(([key]) => key),
+      );
+      assert.deepEqual(
+        restored.values,
+        beforeEntries.map(([, value]) => value),
+      );
+      assert.equal(restored.removed, null);
+      assert.equal(restored.session, previousSession);
+      assert.equal(restored.secret, 'keep-local');
+      assert.equal(restored.intent, null);
       assert((await api(page, '/api/articles/' + id)).value.readAt);
       report.checks.push(
-        'actual .brew download inspected by Node, review and Cancel, lost-acknowledgement recovery, reload Undo and preferences',
+        'actual format-two download inspected by Node, full raw saved searches/preferences/densities, review and Cancel, lost-acknowledgement recovery, reload Undo including confirmation-time session state',
+      );
+      archiveDialog = await chooseArchive();
+      await page.evaluate(() => {
+        const delegate = window.fetch.bind(window);
+        window.fetch = (input, init) => {
+          const url = input instanceof Request ? input.url : String(input);
+          if (/\/api\/archive\/[^/]+\/acknowledge$/.test(url)) {
+            sessionStorage.setItem('archive-paused-before-ack', 'yes');
+            return new Promise(() => {});
+          }
+          return delegate(input, init);
+        };
+      });
+      await archiveDialog.getByRole('button', { name: 'Replace my library', exact: true }).click();
+      await page.waitForFunction(
+        () => sessionStorage.getItem('archive-paused-before-ack') === 'yes',
+      );
+      await expect(
+        page.getByRole('heading', { name: 'Finishing library transfer', exact: true }),
+      ).toBeVisible();
+      assert(await page.evaluate(() => localStorage.getItem('brew:client-transfer')));
+      await page.reload();
+      await expect(
+        transferResult.getByRole('button', { name: 'Undo import', exact: true }),
+      ).toBeVisible();
+      const recoveredReceipt = await api(page, '/api/archive/recent');
+      assert.equal(recoveredReceipt.value.clientState.pending, false);
+      assert.equal(await page.evaluate(() => localStorage.getItem('brew:client-transfer')), null);
+      await transferResult.getByRole('button', { name: 'Undo import', exact: true }).click();
+      await expect(transferResult).toContainText('Library import undone.');
+      assert.equal(
+        await page.evaluate(() => sessionStorage.getItem('brew:saved-search-undo')),
+        previousSession,
+      );
+      report.checks.push(
+        'reload between durable SQL replacement and browser acknowledgement resumes the same transfer and complete Undo',
       );
       if (name === 'chromium') {
         const cdp = await context.newCDPSession(page);
@@ -463,6 +632,11 @@ try {
         marks: window.performance
           .getEntriesByType('mark')
           .map((entry) => ({ name: entry.name, at: entry.startTime })),
+        archiveRequests: window.__archiveRequests ?? [],
+        archiveClicks: window.__archiveClicks ?? [],
+        alerts: [...document.querySelectorAll('[role="alert"]')].map((node) => node.textContent),
+        exportHistory: localStorage.getItem('brew:last-export'),
+        fonts: document.fonts.status,
       }));
       report.errors = errors;
       report.remote = [...remote];

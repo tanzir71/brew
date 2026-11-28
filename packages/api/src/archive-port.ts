@@ -1,13 +1,28 @@
-import type { ArchiveReceipt, ArchiveReview } from '../../core/src/archive.js';
+import type {
+  ArchiveReceipt,
+  ArchiveReview,
+  ArchiveClientConfirmation,
+} from '../../core/src/archive.js';
+import type { ClientStatePort } from '../../core/src/archive-client-state.js';
 
 export interface ArchiveApiPort {
   maxUploadBytes: number;
-  export(preferences?: Record<string, string>): Promise<Uint8Array>;
-  review(bytes: Uint8Array, preferences?: Record<string, string>): Promise<ArchiveReview>;
-  confirm(id: string, confirm: unknown): Promise<ArchiveReceipt>;
-  undo(id: string): Promise<ArchiveReceipt>;
+  clientState?: ClientStatePort;
+  export(preferences?: Record<string, string>, clientState?: string): Promise<Uint8Array>;
+  review(
+    bytes: Uint8Array,
+    preferences?: Record<string, string>,
+    clientProtocol?: 1,
+  ): Promise<ArchiveReview>;
+  confirm(
+    id: string,
+    confirm: unknown,
+    client?: ArchiveClientConfirmation,
+  ): Promise<ArchiveReceipt>;
+  undo(id: string, currentClientState?: string): Promise<ArchiveReceipt>;
+  acknowledge?(id: string, applied: string): Promise<ArchiveReceipt>;
   status(id: string): Promise<ArchiveReceipt | null>;
   recent(): Promise<ArchiveReceipt | null>;
   previous(id: string): Promise<Uint8Array>;
-  cancel(id: string): Promise<void>;
+  cancel(id: string, currentClientState?: string): Promise<void>;
 }

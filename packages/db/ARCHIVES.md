@@ -97,12 +97,34 @@ successful empty snapshot. Application replaces only the owned keys, checks the
 result, and attempts to restore the original values on failure. It returns the
 original snapshot and both errors if rollback also fails. The caller must hold
 the origin transfer lock and retain a durable recovery copy until client
-acknowledgement. The public owner flow does **not** use this extension yet:
-exports still produce version one, and version-two replacement explicitly
-returns 501 on Node, browser and Cloudflare. The next integration must add
-bounded client-state transport, durable confirmation intent, reload recovery,
-namespace adoption, application acknowledgement and complete Undo before
-removing that gate. This foundation does not complete the M15 archive criterion.
+acknowledgement. Current-source owner views opt into `clientProtocol: 1` and
+export version two on Node, browser and Cloudflare. Older callers can continue
+using version one; version-two import without the recovery protocol returns 501. The raw native replacement primitive also refuses version two, rather than
+silently discarding client state.
+
+`/api/archive/client-state/:id` provides bounded owner-only admission and paging.
+Reviews retain a small descriptor and an immutable incoming-state reference;
+no full client snapshot enters a D1 JSON cell. Confirmation binds a recovery
+snapshot captured immediately before the mutation. Replacement, identity and
+the pending receipt commit together. Persisted origin intent and the Web Lock
+gate views and all product-owned browser writes until application and exact-byte
+acknowledgement. Reload and lost responses use the same durable receipt. The
+acknowledgement starts the thirty-second Undo window. Conditional Undo compares
+both SQL and browser state, restores the confirmation-time snapshot and requires
+another acknowledgement. Session Undo is recovery-only. Linked snapshots remain
+available for the receipt recovery window; normal expiry still bounds retention.
+
+Ordinary browser writes queue under the origin lock. A retained transfer
+generation rejects an old queued write even after the applying tab removes its
+intent. Preference inputs show the requested choice immediately and expose a
+saving state; read-on-scroll and other behavior use confirmed storage values.
+
+Cancel leaves a durable tombstone so lost DELETE responses can be retried and a
+delayed Cloudflare upload cannot recreate its nonce. Cancelling an uncommitted
+client Undo atomically checks that the import is still complete and invalidates
+that attempt's state proof. A committed Undo must finish recovery instead.
+The remaining target activation/profile audit still keeps the M15 all-target
+archive criterion open.
 
 `CloudflareArchiveSnapshots` captures the personal tables,
 typed row descriptors, sequence high-water marks and text byte pieces in one
