@@ -417,7 +417,15 @@ it('receives a real Email Routing envelope, deduplicates it and serves the clean
   expect(twin.status).toBe(200);
 });
 
-it('ingests 120 articles in five native D1 calls with inactive policy, then runs a bulk feed through the actual product scheduler', async () => {
+it('leaves the imported library unchanged during its Undo window before cron initialization or work begins', async () => {
+  const response = await worker.fetch(base + '/__review/archive-quiet');
+  expect(response.status).toBe(200);
+  const result = (await response.json()) as { queries: number; before: unknown; after: unknown };
+  expect(result.queries).toBe(1);
+  expect(result.after).toEqual(result.before);
+});
+
+it('ingests 120 articles in six native D1 calls including identity admission, then runs a bulk feed through the actual product scheduler', async () => {
   await env.DB.prepare(
     "INSERT INTO feeds(id,url,title) VALUES(1,'https://source.test/quiet','Batch fixture')",
   ).run();
@@ -439,7 +447,7 @@ it('ingests 120 articles in five native D1 calls with inactive policy, then runs
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({
     inserted: 120,
-    calls: { first: 0, all: 2, run: 0, batch: 3 },
+    calls: { first: 1, all: 0, run: 0, batch: 5 },
   });
   expect(
     await env.DB.prepare(
@@ -499,7 +507,7 @@ it('commits a matching rule with many tag actions in two native D1 write calls',
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({
     inserted: 1,
-    calls: { first: 0, all: 3, run: 0, batch: 5 },
+    calls: { first: 1, all: 0, run: 0, batch: 8 },
   });
   expect(await env.DB.prepare('SELECT starred_at,read_at FROM articles').first()).toEqual({
     starred_at: now,

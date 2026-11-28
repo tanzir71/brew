@@ -14,6 +14,7 @@ import { IngestPipeline } from '../../packages/core/src/ingest-pipeline.js';
 import { proxyImage, MAX_IMAGE_BYTES } from '../../packages/api/src/image-proxy.js';
 import { openDatabase } from '../node/src/db/database.js';
 import { CloudflareQueryBudget } from './src/query-budget.js';
+import { CloudflareLibraryScope } from './src/library-scope.js';
 
 const runtime = new Miniflare({
   modules: true,
@@ -69,8 +70,9 @@ afterAll(async () => runtime.dispose());
 it('shares actual D1 call accounting across adapters, counts a failed atomic batch once and releases phase reservations', async () => {
   const budget = new CloudflareQueryBudget(6);
   const phase = budget.share(4);
-  const first = new CloudflareStorage(storage.database, phase);
-  const second = new CloudflareStorage(storage.database, budget);
+  const scope = new CloudflareLibraryScope(storage.database, budget);
+  const first = new CloudflareStorage(storage.database, phase, scope);
+  const second = new CloudflareStorage(storage.database, budget, scope);
   const release = phase.reserve(3)!;
   expect(budget.reserve(4)).toBeNull();
   await first.batch([first.statement('SELECT 1'), first.statement('SELECT 2')]);
@@ -83,12 +85,12 @@ it('shares actual D1 call accounting across adapters, counts a failed atomic bat
   release();
   release();
   expect(phase.used).toBe(2);
-  expect(budget.used).toBe(2);
+  expect(budget.used).toBe(3);
   expect(await second.first("SELECT id FROM tags WHERE name='query rollback'")).toBeNull();
   await first.batch([]);
-  expect(budget.used).toBe(3);
+  expect(budget.used).toBe(4);
   expect(phase.reserve(3)).toBeNull();
-  const next = budget.reserve(3);
+  const next = budget.reserve(2);
   expect(next).not.toBeNull();
   next!();
 });

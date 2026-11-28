@@ -12,6 +12,7 @@ import { registerArticleOutputRoutes } from '../../../packages/api/src/routes/ar
 import { registerReaderOutputRoutes } from '../../../packages/api/src/routes/reader-outputs.js';
 import { registerOpenApi } from '../../../packages/api/src/openapi.js';
 import { CloudflareStorage } from './storage.js';
+import { CloudflareLibraryScope } from './library-scope.js';
 import { CloudflareReader } from './reader-service.js';
 import { CloudflareSearch } from './search-service.js';
 import { CloudflareArticles } from './article-service.js';
@@ -32,9 +33,10 @@ export function cloudflareReaderServices(
     eventPollMs?: number;
     eventLifetimeMs?: number;
     queryBudget?: CloudflareQueryBudget;
+    libraryScope?: CloudflareLibraryScope;
   },
 ) {
-  const storage = new CloudflareStorage(bindings.DB, options.queryBudget),
+  const storage = new CloudflareStorage(bindings.DB, options.queryBudget, options.libraryScope),
     clock = options.clock ?? { now: () => new Date(), monotonic: () => performance.now() },
     fetcher = options.fetcher ?? globalThis.fetch;
   return {

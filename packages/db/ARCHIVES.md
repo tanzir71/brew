@@ -69,6 +69,41 @@ unfinished and its full-library controls remain disabled. The remaining
 client-state portability audit is also open. A raw SQLite download or OPML
 export is not equivalent to this feature.
 
+Cloudflare's storage foundation is implemented, but its product transfer port is
+still unfinished. `CloudflareArchiveSnapshots` captures the personal tables,
+typed row descriptors, sequence high-water marks and text byte pieces in one
+native D1 transaction. Migration 21 stores pieces in the private
+`__brew_archive_cells` table; no piece exceeds 32 KiB. This avoids expanding a
+large, quote-heavy original into a JSON storage row. The bounded row/cell readers
+support later client-side construction of the same canonical SQLite archive.
+Repeated snapshot nonces recover the existing immutable result.
+
+The lower-level replacement primitive verifies its ready snapshot and row types,
+restores personal rows and FTS, preserves sequences, and rotates identity in one
+D1 batch. It is not an owner-facing import API: upload admission, review,
+confirmed replacement, durable Undo and the client file transport must be wired
+before enabling Cloudflare controls.
+
+Every adapter in a Cloudflare invocation shares one captured library identity.
+A read-only JSON-path precondition and the actual queries run in the same atomic
+batch through the primary binding. Cached statement reads/writes and statements
+passed to another storage instance keep their originating scope. The unused
+unfenced Drizzle handle is removed; direct statement `raw()` is unsupported—use
+the guarded `all()` port. Reads do not write namespace markers. The initial
+identity read is counted in the existing fifty-call budget, and its prepared
+guard is reused. Cron checks the remaining Undo window before initialization or
+processing and abandons obsolete invocations after replacement.
+
+The native Worker tests cover byte-exact NUL/Unicode originals, a 1.2 MB text
+cell whose JSON encoding would exceed 2 MB, a portable native SQLite round trip,
+idempotent snapshot recovery, late rollback, FTS, expiry and stale scopes. D1
+still needs space for staging and recovery copies; failures must leave the
+personal library unchanged. No general Free-plan CPU claim follows from these
+local runtime checks. The design relies on the documented
+[D1 batch and primary-binding behavior](https://developers.cloudflare.com/d1/worker-api/d1-database/)
+and [D1 limits](https://developers.cloudflare.com/d1/platform/limits/); `dump()`
+is restricted to alpha-era databases and is not used.
+
 Run the independent runtime check after building Node and the browser module:
 
 ```powershell

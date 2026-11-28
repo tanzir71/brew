@@ -8,7 +8,7 @@ import { cloudflareHash } from '../src/ingestion.js';
 import { cloudflarePollingServices } from '../src/polling-api.js';
 import { CloudflareFetchBudget } from '../src/fetch-budget.js';
 import { cloudflareRegex } from '../src/regex-worker.js';
-import type { ForwardableEmailMessage, D1PreparedStatement } from '@cloudflare/workers-types';
+import type { ForwardableEmailMessage } from '@cloudflare/workers-types';
 import { IngestPipeline } from '../../../packages/core/src/ingest-pipeline.js';
 import { AsyncRulesService } from '../../../packages/core/src/async-rules-service.js';
 import type { ParsedArticle } from '../../../packages/core/src/feed-parser.js';
@@ -42,22 +42,14 @@ const withMail = (env: ProductEnv): ProductEnv => ({
   BREW_MAX_FETCHES_PER_RUN: mailLimit ?? env.BREW_MAX_FETCHES_PER_RUN,
 });
 class CountedStorage extends CloudflareStorage {
-  readonly calls = { first: 0, all: 0, run: 0, batch: 0 };
-  override first<T>(sql: string, values: unknown[] = []) {
-    this.calls.first++;
-    return super.first<T>(sql, values);
+  private readonly native;
+  constructor(database: ProductEnv['DB']) {
+    const native = countD1(database);
+    super(native.database);
+    this.native = native;
   }
-  override all<T>(sql: string, values: unknown[] = []) {
-    this.calls.all++;
-    return super.all<T>(sql, values);
-  }
-  override run(sql: string, values: unknown[] = []) {
-    this.calls.run++;
-    return super.run(sql, values);
-  }
-  override batch<T = Record<string, unknown>>(statements: D1PreparedStatement[]) {
-    this.calls.batch++;
-    return super.batch<T>(statements);
+  get calls() {
+    return { ...this.native.kinds };
   }
 }
 async function processingSnapshot(env: ProductEnv) {
@@ -121,6 +113,25 @@ const reviewWorker = {
   },
   async fetch(request: Request, env: ProductEnv): Promise<Response> {
     const path = new URL(request.url).pathname;
+    if (path === '/__review/archive-quiet') {
+      const id = 'f'.repeat(32);
+      await env.DB.prepare(
+        "INSERT INTO __brew_archive_jobs(id,kind,state,created_at,expires_at,epoch) SELECT ?,'import','complete',?,?,epoch FROM __brew_library_identity WHERE id=1",
+      )
+        .bind(id, clock.now().getTime(), clock.now().getTime() + 30000)
+        .run();
+      try {
+        const before = (await env.DB.prepare('SELECT key,value FROM settings ORDER BY key').all())
+          .results;
+        const native = countD1(env.DB);
+        await product.scheduled(scheduledController(), { ...env, DB: native.database });
+        const after = (await env.DB.prepare('SELECT key,value FROM settings ORDER BY key').all())
+          .results;
+        return Response.json({ queries: native.calls, before, after });
+      } finally {
+        await env.DB.prepare('DELETE FROM __brew_archive_jobs WHERE id=?').bind(id).run();
+      }
+    }
     if (path === '/__review/mail-config') {
       const value = (await request.json()) as { mode?: string; limit?: string };
       mailMode = value.mode ?? 'off';

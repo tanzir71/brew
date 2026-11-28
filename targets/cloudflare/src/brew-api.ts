@@ -5,6 +5,7 @@ import { registerBrewRoutes } from '../../../packages/api/src/routes/brews.js';
 import { registerBrewOutputRoutes } from '../../../packages/api/src/routes/brew-outputs.js';
 import { CloudflareBrewStorage } from './brew-storage.js';
 import { CloudflareStorage } from './storage.js';
+import { CloudflareLibraryScope } from './library-scope.js';
 import { cloudflareReaderServices, createCloudflareReaderApi } from './reader-api.js';
 
 /** Expanded library graph; authentication and the remaining Worker adapters are still required. */
@@ -16,6 +17,11 @@ export function cloudflareBrewServices(
     brewStorage?: AsyncBrewStoragePort;
   },
 ) {
+  options = {
+    ...options,
+    libraryScope:
+      options.libraryScope ?? new CloudflareLibraryScope(bindings.DB, options.queryBudget),
+  };
   const services = cloudflareReaderServices(bindings, options);
   const clock = options.clock ?? { now: () => new Date(), monotonic: () => performance.now() };
   return {
@@ -23,7 +29,9 @@ export function cloudflareBrewServices(
     outboundMail: options.outboundMail,
     brews: new AsyncBrewService(
       options.brewStorage ??
-        new CloudflareBrewStorage(new CloudflareStorage(bindings.DB, options.queryBudget)),
+        new CloudflareBrewStorage(
+          new CloudflareStorage(bindings.DB, options.queryBudget, options.libraryScope),
+        ),
       clock,
       options.regex,
       {

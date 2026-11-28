@@ -44,7 +44,7 @@ test('the actual WASM engine runs every canonical migration and maintains FTS5 t
     await engine.migrate(migrations, 'Asia/Dhaka');
     expect(
       (await engine.execute([{ sql: 'SELECT count(*) FROM __brew_migrations' }]))[0]!.rows,
-    ).toEqual([[20]]);
+    ).toEqual([[21]]);
     await engine.execute([feed, article]);
     expect(
       (
@@ -203,7 +203,7 @@ test('Node and WASM migrate the same legacy SQLite bytes with identical composit
     await engine.migrate(migrations, 'UTC');
     expect(
       (await engine.execute([{ sql: 'SELECT count(*) FROM __brew_migrations' }]))[0]!.rows,
-    ).toEqual([[20]]);
+    ).toEqual([[21]]);
   } finally {
     engine?.close();
     node.close();

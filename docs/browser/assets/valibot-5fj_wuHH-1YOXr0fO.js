@@ -1,1 +1,0 @@
-import{n as e,r as t,t as n}from"./index-BytjDHON.js";async function r(){try{let{toJsonSchema:n}=await t(async()=>{let{toJsonSchema:e}=await import(`./standard-json-ig2t0wRt.js`);return{toJsonSchema:e}},[],import.meta.url);return((t,r)=>n(t,{typeMode:e(r)??`input`,...r}))}catch{throw new n(`@valibot/to-json-schema`)}}export{r as default};

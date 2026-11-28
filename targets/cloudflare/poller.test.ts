@@ -221,7 +221,8 @@ it('reserves a real notification or webhook result before sending near the D1 bo
       ]),
     )
     .run();
-  await poll(40, { 'x-review-query-limit': '17' });
+  // Every fresh invocation now admits its library identity with one native read.
+  await poll(40, { 'x-review-query-limit': '18' });
   const pending = async () => {
     const row = await env.DB.prepare('SELECT state_json,runner,expires_at FROM ingest_jobs').first<{
       state_json: string;
@@ -246,11 +247,11 @@ it('reserves a real notification or webhook result before sending near the D1 bo
     expect(report.queries).toBe(report.accounted);
     expect(report.queries).toBeLessThanOrEqual(limit);
   };
-  await resume(5);
+  await resume(6);
   expect(await env.DB.prepare('SELECT count(*) AS n FROM instance_events').first()).toEqual({
     n: 0,
   });
-  await resume(6);
+  await resume(7);
   expect(await pending()).toMatchObject({
     state: {
       actions: { index: 1, externalStarted: false, results: [{ type: 'notify', ok: true }] },
@@ -262,7 +263,7 @@ it('reserves a real notification or webhook result before sending near the D1 bo
     n: 1,
   });
   expect((await calls()).map((call) => call.path)).toEqual(['/boundary']);
-  await resume(6);
+  await resume(7);
   expect(await pending()).toMatchObject({
     state: { actions: { index: 2, externalStarted: false } },
     runner: null,

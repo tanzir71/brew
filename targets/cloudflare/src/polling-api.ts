@@ -5,6 +5,7 @@ import { cloudflareLibraryServices, createCloudflareLibraryApi } from './library
 import { CloudflarePoller } from './poller.js';
 import { CloudflareFetchBudget } from './fetch-budget.js';
 import { CloudflareStorage } from './storage.js';
+import { CloudflareLibraryScope } from './library-scope.js';
 import { CloudflareIngestStorage } from './ingest-storage.js';
 import { cloudflareHash } from './ingestion.js';
 import {
@@ -28,18 +29,30 @@ export function cloudflarePollingServices(
   },
 ) {
   const queryBudget = options.queryBudget ?? new CloudflareQueryBudget();
+  options = {
+    ...options,
+    libraryScope: options.libraryScope ?? new CloudflareLibraryScope(bindings.DB, queryBudget),
+  };
   const library = cloudflareLibraryServices(bindings, {
     ...options,
     queryBudget,
     fetcher: options.budget.fetch,
   });
-  const storage = new CloudflareStorage(bindings.DB, queryBudget);
+  const storage = new CloudflareStorage(bindings.DB, queryBudget, options.libraryScope);
   // Leave capacity for due feeds even when older rule jobs keep arriving.
   const processingQueries = queryBudget.share(20);
-  const processingStorage = new CloudflareStorage(bindings.DB, processingQueries);
+  const processingStorage = new CloudflareStorage(
+    bindings.DB,
+    processingQueries,
+    options.libraryScope,
+  );
   const steps = options.processingBudget ?? { remaining: 16 };
   const scheduledQueries = queryBudget.share(26);
-  const scheduledStorage = new CloudflareStorage(bindings.DB, scheduledQueries);
+  const scheduledStorage = new CloudflareStorage(
+    bindings.DB,
+    scheduledQueries,
+    options.libraryScope,
+  );
   const clock = options.clock ?? { now: () => new Date(), monotonic: () => performance.now() };
   const processor = new IngestProcessingService(
     new CloudflareIngestJobs(processingStorage),

@@ -32,6 +32,7 @@ export const archiveControlTables = new Set([
   '__brew_library_identity',
   '__brew_archive_jobs',
   '__brew_archive_rows',
+  '__brew_archive_cells',
   '__brew_archive_check',
 ]);
 const shadows = new Set([

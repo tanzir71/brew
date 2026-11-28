@@ -3,6 +3,7 @@ import type { D1Database, D1PreparedStatement } from '@cloudflare/workers-types'
 /** Count the actual native boundary independently of the product admission counter. */
 export function countD1(database: D1Database) {
   let calls = 0;
+  const kinds = { first: 0, all: 0, run: 0, batch: 0 };
   const statements = new WeakMap<D1PreparedStatement, D1PreparedStatement>();
   const sql = new WeakMap<object, string>();
   const candidatePages = { reads: 0, maxRows: 0, maxBytes: 0 };
@@ -16,13 +17,17 @@ export function countD1(database: D1Database) {
           let queries: string[] = [];
           if (key === 'batch') {
             calls++;
+            kinds.batch++;
             queries = (args[0] as D1PreparedStatement[]).map(
               (statement) => sql.get(statement) ?? '',
             );
             args[0] = (args[0] as D1PreparedStatement[]).map(
               (statement) => statements.get(statement) ?? statement,
             );
-          } else if (['first', 'all', 'run', 'raw', 'exec'].includes(String(key))) calls++;
+          } else if (['first', 'all', 'run', 'raw', 'exec'].includes(String(key))) {
+            calls++;
+            if (key === 'first' || key === 'all' || key === 'run') kinds[key]++;
+          }
           const result: unknown = Reflect.apply(member, target, args);
           if (key === 'prepare' || key === 'bind') {
             const native = result as D1PreparedStatement;
@@ -58,6 +63,7 @@ export function countD1(database: D1Database) {
     });
   return {
     database: wrap(database),
+    kinds,
     candidatePages,
     configPages,
     get calls() {

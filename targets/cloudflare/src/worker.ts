@@ -23,6 +23,11 @@ import { CloudflareFetchBudget } from './fetch-budget.js';
 import { cloudflarePollingServices } from './polling-api.js';
 import { cloudflareRegex } from './regex-worker.js';
 import { CloudflareStorage } from './storage.js';
+import {
+  CloudflareLibraryScope,
+  CloudflareLibraryReplaced,
+  CloudflareArchiveQuiet,
+} from './library-scope.js';
 import { upgradeLegacyCompositions } from './legacy-composition.js';
 import {
   initializeInboundAddress,
@@ -102,7 +107,11 @@ export function createCloudflareWorker<E extends CloudflareWorkerEnv = Cloudflar
   ) {
     const base = publicOrigin(env.BREW_PUBLIC_URL);
     const queryBudget = new CloudflareQueryBudget();
-    const storage = new CloudflareStorage(env.DB, queryBudget);
+    const libraryScope = new CloudflareLibraryScope(env.DB, queryBudget);
+    const identity = await libraryScope.identity();
+    if (initialize === 'scheduled' && identity.undoUntil > clock.now().getTime())
+      throw new CloudflareArchiveQuiet('Scheduled work waits for the library Undo window.');
+    const storage = new CloudflareStorage(env.DB, queryBudget, libraryScope);
     const outboundMail = resendMailFromEnv(env, network.fetch);
     if (initialize) {
       await upgradeLegacyCompositions(storage);
@@ -111,6 +120,7 @@ export function createCloudflareWorker<E extends CloudflareWorkerEnv = Cloudflar
     const library = cloudflarePollingServices(env, {
       budget: network,
       queryBudget,
+      libraryScope,
       clock,
       regex: options.regex ?? cloudflareRegex,
       outputBaseUrl: base,
@@ -137,7 +147,7 @@ export function createCloudflareWorker<E extends CloudflareWorkerEnv = Cloudflar
         limits: { maxFetchesPerRun: network.limit },
       }),
     });
-    return { library, storage };
+    return { library, storage, identity };
   }
   return {
     async fetch(request: Request, env: E): Promise<Response> {
@@ -213,11 +223,31 @@ export function createCloudflareWorker<E extends CloudflareWorkerEnv = Cloudflar
         if (!apiPath(url.pathname)) return secured(await env.ASSETS.fetch(request), head);
         // Bootstrap belongs to deployment/background work, never an HTTP read,
         // preview, rejected mutation, or machine-credential admission attempt.
-        const { library } = await services(env, network, false);
-        const app = createApi(library, { mcp: createBrewMcpHandler(library) });
-        app.onError(() => result({ error: 'The request could not be completed.' }, 500));
+        const { library, identity } = await services(env, network, false);
+        const app = createApi(library, {
+          mcp: createBrewMcpHandler(library),
+          libraryEpoch: identity.epoch,
+          requireLibraryEpoch: identity.requireLibraryEpoch,
+        });
+        app.onError((error, c) => {
+          if (!(error instanceof CloudflareLibraryReplaced))
+            return result({ error: 'The request could not be completed.' }, 500);
+          if (error.epoch) c.header('X-Brew-Library-Epoch', error.epoch);
+          return c.json({ error: error.message }, 409);
+        });
         return secured(await app.fetch(request), head);
       } catch (error) {
+        if (error instanceof CloudflareLibraryReplaced)
+          return secured(
+            Response.json(
+              { error: error.message },
+              {
+                status: 409,
+                headers: error.epoch ? { 'X-Brew-Library-Epoch': error.epoch } : undefined,
+              },
+            ),
+            head,
+          );
         if (error instanceof AccessDenied)
           return secured(result({ error: error.message }, 401), head);
         if (error instanceof AccessUnavailable)
@@ -235,27 +265,33 @@ export function createCloudflareWorker<E extends CloudflareWorkerEnv = Cloudflar
       }
     },
     async scheduled(_controller: ScheduledController, env: E) {
-      const network = budget(env);
-      const { library, storage } = await services(env, network, 'scheduled');
-      // Freeze/deliver scheduled issues before polling can spend the allowance.
-      await library.actions.cleanup();
-      await maintainCloudflareNewsletters(storage, clock.now());
-      // Protect a due feed and at least one pending step before scheduled work
-      // can spend the remainder. Reservations never interrupt an admitted send.
-      const releasePolling = storage.queryBudget?.reserve(8);
-      const releaseIngestion = storage.queryBudget?.reserve(6);
       try {
+        const network = budget(env);
+        const { library, storage } = await services(env, network, 'scheduled');
+        // Freeze/deliver scheduled issues before polling can spend the allowance.
+        await library.actions.cleanup();
+        await maintainCloudflareNewsletters(storage, clock.now());
+        // Protect a due feed and at least one pending step before scheduled work
+        // can spend the remainder. Reservations never interrupt an admitted send.
+        const releasePolling = storage.queryBudget?.reserve(8);
+        const releaseIngestion = storage.queryBudget?.reserve(6);
         try {
-          await library.scheduledBrews.capture();
-          await library.scheduledBrews.drain();
+          try {
+            await library.scheduledBrews.capture();
+            await library.scheduledBrews.drain();
+          } finally {
+            releaseIngestion?.();
+          }
+          await library.pendingIngestion.resume();
         } finally {
-          releaseIngestion?.();
+          releasePolling?.();
         }
-        await library.pendingIngestion.resume();
-      } finally {
-        releasePolling?.();
+        await library.poller.pollDue();
+      } catch (error) {
+        if (error instanceof CloudflareArchiveQuiet || error instanceof CloudflareLibraryReplaced)
+          return;
+        throw error;
       }
-      await library.poller.pollDue();
     },
     async email(message: ForwardableEmailMessage, env: E) {
       try {

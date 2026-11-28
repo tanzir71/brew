@@ -14,6 +14,7 @@ import { registerRulesRoutes } from '../../../packages/api/src/routes/rules.js';
 import { registerSourceRoutes } from '../../../packages/api/src/routes/sources.js';
 import { cloudflareBrewServices, createCloudflareBrewApi } from './brew-api.js';
 import { CloudflareStorage } from './storage.js';
+import { CloudflareLibraryScope } from './library-scope.js';
 import { CloudflareRuleStorage } from './rule-storage.js';
 import { CloudflareSources } from './source-service.js';
 import { CloudflareNewsletterLibrary } from './newsletter-library.js';
@@ -31,8 +32,13 @@ export function cloudflareLibraryServices(
   bindings: Parameters<typeof cloudflareBrewServices>[0],
   options: Parameters<typeof cloudflareBrewServices>[1],
 ) {
+  options = {
+    ...options,
+    libraryScope:
+      options.libraryScope ?? new CloudflareLibraryScope(bindings.DB, options.queryBudget),
+  };
   const services = cloudflareBrewServices(bindings, options);
-  const storage = new CloudflareStorage(bindings.DB, options.queryBudget);
+  const storage = new CloudflareStorage(bindings.DB, options.queryBudget, options.libraryScope);
   const clock = options.clock ?? { now: () => new Date(), monotonic: () => performance.now() };
   const regex = options.regex ?? {
     test: async () => {
