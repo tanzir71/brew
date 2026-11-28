@@ -1,1 +1,0 @@
-import{n as e}from"./index-D_8jRTN8.js";function t(){return(t,n)=>t[e(n)===`output`?`out`:`in`].toJsonSchema(n)}export{t as default};

@@ -1,4 +1,5 @@
-export type ArchiveValue = string | number | null;
+import type { ArchiveRows } from '../../core/src/archive-transfer.js';
+export type { ArchiveValue, ArchiveRows, ArchiveTable } from '../../core/src/archive-transfer.js';
 export interface ArchiveSql {
   all<T>(sql: string, values?: unknown[]): T[];
   run(sql: string, values?: unknown[]): void;
@@ -16,15 +17,6 @@ interface SchemaObject {
   name: string;
   tbl_name: string;
   sql: string | null;
-}
-export interface ArchiveTable {
-  name: string;
-  columns: string[];
-  rows: ArchiveValue[][];
-}
-export interface ArchiveRows {
-  tables: ArchiveTable[];
-  sequences: Array<{ name: string; seq: number }>;
 }
 export const archiveQuote = (name: string) => '"' + name.replaceAll('"', '""') + '"';
 export const archiveControlTables = new Set([

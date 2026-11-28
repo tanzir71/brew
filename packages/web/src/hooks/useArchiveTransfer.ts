@@ -64,13 +64,15 @@ function reopen() {
 }
 
 export function useArchiveTransfer(capabilities?: Capabilities) {
+  const staged = capabilities?.libraryTransfer?.transport === 'staged';
+  const base = staged ? '/api/archive/staged' : '/api/archive';
   const canImport = capabilities?.libraryTransfer?.import === true;
   const canExport = capabilities?.libraryTransfer?.export === true;
   const maxUploadBytes = capabilities?.libraryTransfer?.maxUploadBytes;
   const [open, setOpen] = useState(false);
   const [review, setReview] = useState<ArchiveReview | null>(null);
   const [receipt, setReceipt] = useState<ArchiveReceipt | null>(null);
-  const [busy, setBusy] = useState<'' | 'review' | 'confirm' | 'undo' | 'export'>('');
+  const [busy, setBusy] = useState<'' | 'review' | 'confirm' | 'undo' | 'export' | 'previous'>('');
   const [resolvedHistoryVersion, setResolvedHistoryVersion] = useState(-1);
   const [error, setError] = useState('');
   const [historyError, setHistoryError] = useState('');
@@ -99,7 +101,7 @@ export function useArchiveTransfer(capabilities?: Capabilities) {
   useEffect(() => {
     if (!canImport) return;
     const abort = new AbortController();
-    void json<ArchiveReceipt | null>('/api/archive/recent', { signal: abort.signal })
+    void json<ArchiveReceipt | null>(base + '/recent', { signal: abort.signal })
       .then((value) => {
         if (!abort.signal.aborted) {
           setReceipt(value);
@@ -117,7 +119,7 @@ export function useArchiveTransfer(capabilities?: Capabilities) {
         if (!abort.signal.aborted) setResolvedHistoryVersion(version);
       });
     return () => abort.abort();
-  }, [canImport, version]);
+  }, [canImport, version, base]);
   useEffect(() => {
     if (!receipt?.canUndo) return;
     const expiry = Date.parse(receipt.expiresAt);
@@ -154,7 +156,7 @@ export function useArchiveTransfer(capabilities?: Capabilities) {
   const recover = useCallback(
     async (operation: Pending) => {
       try {
-        const value = await json<ArchiveReceipt | null>(`/api/archive/${operation.id}`);
+        const value = await json<ArchiveReceipt | null>(`${base}/${operation.id}`);
         if (!active.current) return;
         if (
           value &&
@@ -174,7 +176,7 @@ export function useArchiveTransfer(capabilities?: Capabilities) {
         if (active.current) setBusy('');
       }
     },
-    [accept],
+    [accept, base],
   );
   const mutate = useCallback(
     async (operation: Pending) => {
@@ -184,7 +186,7 @@ export function useArchiveTransfer(capabilities?: Capabilities) {
       setError('');
       setOpen(true);
       try {
-        const value = await json<ArchiveReceipt>(`/api/archive/${operation.id}/${operation.kind}`, {
+        const value = await json<ArchiveReceipt>(`${base}/${operation.id}/${operation.kind}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(operation.kind === 'confirm' ? { confirm: true } : {}),
@@ -207,7 +209,7 @@ export function useArchiveTransfer(capabilities?: Capabilities) {
         await recover(operation);
       }
     },
-    [canImport, accept, recover],
+    [canImport, accept, recover, base],
   );
   const preview = useCallback(
     async (selected: File) => {
@@ -226,15 +228,21 @@ export function useArchiveTransfer(capabilities?: Capabilities) {
           throw new Error(
             `Choose an archive smaller than ${Math.floor(maxUploadBytes / 1048576)} MB for this instance.`,
           );
-        const form = new FormData();
-        form.set('file', selected);
         const current = preferences();
-        if (current) form.set('preferences', JSON.stringify(current));
-        const value = await json<ArchiveReview>('/api/archive/review', {
-          method: 'POST',
-          body: form,
-          signal: abort.signal,
-        });
+        let value: ArchiveReview;
+        if (staged) {
+          const { reviewStagedArchive } = await import('../archive/staged');
+          value = await reviewStagedArchive(selected, current, abort.signal);
+        } else {
+          const form = new FormData();
+          form.set('file', selected);
+          if (current) form.set('preferences', JSON.stringify(current));
+          value = await json<ArchiveReview>('/api/archive/review', {
+            method: 'POST',
+            body: form,
+            signal: abort.signal,
+          });
+        }
         if (!abort.signal.aborted) {
           setReview(value);
           setReceipt(null);
@@ -245,7 +253,7 @@ export function useArchiveTransfer(capabilities?: Capabilities) {
         if (!abort.signal.aborted) setBusy('');
       }
     },
-    [canImport, maxUploadBytes],
+    [canImport, maxUploadBytes, staged],
   );
   const cancel = async () => {
     if (pending) {
@@ -255,7 +263,7 @@ export function useArchiveTransfer(capabilities?: Capabilities) {
     controller.current?.abort();
     if (review) {
       try {
-        await json(`/api/archive/${review.id}`, { method: 'DELETE' });
+        await json(`${base}/${review.id}`, { method: 'DELETE' });
       } catch (error) {
         setError(message(error));
         return;
@@ -274,17 +282,24 @@ export function useArchiveTransfer(capabilities?: Capabilities) {
     setBusy('export');
     setError('');
     try {
-      const response = await fetch('/api/archive/export', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ preferences: preferences() }),
-        cache: 'no-store',
-      });
-      if (!response.ok) {
-        const value = await response.json();
-        throw new Error(value.error ?? 'Could not export the library.');
+      let bytes: Blob;
+      if (staged) {
+        const { exportStagedArchive } = await import('../archive/staged');
+        bytes = await exportStagedArchive(preferences());
+      } else {
+        const response = await fetch('/api/archive/export', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ preferences: preferences() }),
+          cache: 'no-store',
+        });
+        if (!response.ok) {
+          const value = await response.json();
+          throw new Error(value.error ?? 'Could not export the library.');
+        }
+        bytes = await response.blob();
       }
-      download(await response.blob(), 'brew.brew');
+      download(bytes, 'brew.brew');
       const stamp = new Date().toISOString();
       setLastExport(stamp);
       try {
@@ -298,7 +313,22 @@ export function useArchiveTransfer(capabilities?: Capabilities) {
       if (active.current) setBusy('');
     }
   };
+  const previousFile = async () => {
+    if (!staged || !receipt || busy || pending) return;
+    setBusy('previous');
+    setError('');
+    try {
+      const { previousStagedArchive } = await import('../archive/staged');
+      download(await previousStagedArchive(receipt.id), 'brew-previous.brew');
+    } catch (error) {
+      if (active.current) setError(message(error));
+    } finally {
+      if (active.current) setBusy('');
+    }
+  };
   return {
+    staged,
+    previousFile,
     open,
     review,
     receipt,

@@ -10,7 +10,7 @@ Brew fetches RSS/Atom feeds, cleans private newsletters, applies rules to triage
 
 It is intentionally single-user: one person, their own instance. Node stores the library in a local SQLite file; the Cloudflare target uses D1 and private R2 storage behind an owner Access boundary. Features follow each target's capabilities.
 
-Browser mode stores the same SQLite schema in OPFS, with an IndexedDB fallback. Start with sample feeds, then connect your own feed relay in Settings. Fetching runs while the page is open. Private `.brew` export, confirmed import and reload Undo work in browser and Node mode. See the [browser guide](targets/browser/README.md) for hosting and limits; Cloudflare transfer remains in development.
+Browser mode stores the same SQLite schema in OPFS, with an IndexedDB fallback. Start with sample feeds, then connect your own feed relay in Settings. Fetching runs while the page is open. Private `.brew` export, confirmed import and reload Undo work in browser, Node and current-source Cloudflare builds. See the [browser guide](targets/browser/README.md) for hosting and limits and the [transfer guide](docs/library-transfer.md).
 
 Node also offers [Google Reader and Fever compatibility APIs](docs/reader-api.md)
 with a separate generated app password, shared read/star state and subscription
@@ -63,10 +63,10 @@ until their implementations are wired in; malformed responses and failed refresh
 do not expose capability data to feature controls.
 
 Open `/settings/runs` (or the Reader's Mode chip) for the current instance,
-capability table, and setup guides. Unavailable connections stay visible. Browser and Node
+capability table, and setup guides. Unavailable connections stay visible. Browser, Node and current-source Cloudflare builds
 support private `.brew` export, reviewed import and durable Undo there; see the
-[library transfer guide](docs/library-transfer.md). Cloudflare transfer
-remain in development. The data guide also offers OPML and the Node backup command.
+[library transfer guide](docs/library-transfer.md). The remaining client-state portability audit
+is still open. The data guide also offers OPML and the Node backup command.
 
 Settings → **General** and **Reading** open native dialogs at
 `/settings/runs#preferences-general` and `#preferences-reading`. Changes save in
@@ -537,8 +537,8 @@ To copy the database manually, stop Brew first so its database and WAL stay
 consistent. Settings → Data & backup offers a private OPML download of RSS
 subscriptions and folders. Newsletter addresses and letters are not OPML feeds;
 keep the database backup for those. Supported browser preferences also travel with
-the full `.brew` transfer available in Node and browser mode. The Cloudflare adapter
-and the remaining client-state portability audit are still in development.
+the full `.brew` transfer available in Node, browser and current-source Cloudflare builds.
+The remaining client-state portability audit is still in development.
 
 ## Troubleshooting
 

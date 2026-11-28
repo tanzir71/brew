@@ -1,6 +1,12 @@
 import type { D1Database } from '@cloudflare/workers-types';
 import { CloudflareArchiveSnapshots } from '../src/archive-snapshot.js';
 import { CloudflareStorage } from '../src/storage.js';
+import { CloudflareArchiveJournal } from '../src/archive-journal.js';
+import {
+  archiveParts,
+  type ArchiveRows,
+  type ArchiveUpload,
+} from '../../../packages/core/src/archive-transfer.js';
 
 /** Native Worker fixture: statement preparation stays inside the invocation. */
 export default {
@@ -10,8 +16,43 @@ export default {
       args: unknown[];
       stamp: number;
     };
-    const snapshots = new CloudflareArchiveSnapshots(new CloudflareStorage(env.DB), () => stamp);
+    const storage = new CloudflareStorage(env.DB);
+    const snapshots = new CloudflareArchiveSnapshots(storage, () => stamp);
     try {
+      if (kind.startsWith('journal.')) {
+        const method = kind.slice(8);
+        if (method === 'stage') {
+          const journal = new CloudflareArchiveJournal(storage, () => stamp),
+            id = args[0] as string;
+          await journal.begin(id, args[1] as ArchiveUpload);
+          for (const part of archiveParts(args[2] as ArchiveRows)) {
+            if (part.kind === 'rows') await journal.putRows(id, part.table, part.start, part.rows);
+            else if (part.kind === 'cells')
+              await journal.putCells(id, part.table, part.position, part.column, part.pieces);
+            else await journal.putCellPage(id, part.table, part.cells);
+          }
+          return Response.json({ value: { id } });
+        }
+        if (
+          ![
+            'begin',
+            'putRows',
+            'putCells',
+            'review',
+            'confirm',
+            'undo',
+            'status',
+            'recent',
+            'previous',
+            'cancel',
+            'cleanup',
+          ].includes(method)
+        )
+          throw new Error('Unknown journal fixture operation.');
+        const journal = new CloudflareArchiveJournal(storage, () => stamp);
+        const operation = Reflect.get(journal, method) as (...args: unknown[]) => unknown;
+        return Response.json({ value: await operation.apply(journal, args) });
+      }
       let value: unknown;
       switch (kind) {
         case 'layout':

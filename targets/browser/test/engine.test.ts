@@ -3,6 +3,7 @@ import init, { type Sqlite3Static } from '@sqlite.org/sqlite-wasm';
 import NativeSqlite from 'better-sqlite3';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { Buffer } from 'node:buffer';
 import { BrowserSqliteEngine } from '../src/engine.js';
 import { migrateDatabase } from '../../node/src/db/database.js';
 import { migrateSqlite, type Migration } from '../../../packages/db/src/migrate.js';
@@ -375,7 +376,7 @@ test('failed archive persistence keeps the old acknowledged library and permits 
     fail = true;
     await expect(target.replaceArchive(source.archiveRows())).rejects.toThrow('Quota exceeded');
     expect(target.archiveRows()).toEqual(before);
-    expect(durable).toEqual(image);
+    expect(Buffer.compare(durable, image)).toBe(0);
     fail = false;
     await target.execute([{ sql: "UPDATE tags SET name='Still writable'" }]);
     await target.replaceArchive(source.archiveRows());
@@ -475,7 +476,7 @@ test('browser transfer persists its receipt and previous library atomically, sur
     ).rejects.toThrow('Quota exceeded');
     expect(target.archiveRows()).toEqual(before);
     expect(target.archiveScope().epoch).toBe(epoch);
-    expect(durable).toEqual(acknowledged);
+    expect(Buffer.compare(durable, acknowledged)).toBe(0);
     expect(await target.archiveOperation({ kind: 'status', id: review.id })).toBeNull();
     fail = false;
     const receipt = (await target.archiveOperation({
@@ -502,7 +503,7 @@ test('browser transfer persists its receipt and previous library atomically, sur
     await expect(reopened.archiveOperation({ kind: 'undo', id: review.id })).rejects.toThrow(
       'Quota exceeded',
     );
-    expect(durable).toEqual(imported);
+    expect(Buffer.compare(durable, imported)).toBe(0);
     expect(await reopened.archiveOperation({ kind: 'status', id: review.id })).toEqual(receipt);
     fail = false;
     expect(await reopened.archiveOperation({ kind: 'undo', id: review.id })).toMatchObject({

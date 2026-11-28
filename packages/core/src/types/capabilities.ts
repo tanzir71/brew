@@ -21,7 +21,12 @@ export interface Capabilities {
   outputs?: { twins?: boolean; feed: boolean; webhook: boolean };
   actions?: { undo: boolean };
   limits?: { maxFetchesPerRun?: number };
-  libraryTransfer?: { export: boolean; import: boolean; maxUploadBytes?: number };
+  libraryTransfer?: {
+    export: boolean;
+    import: boolean;
+    maxUploadBytes?: number;
+    transport?: 'file' | 'staged';
+  };
 }
 
 const record = (value: unknown): value is Record<string, unknown> =>
@@ -74,6 +79,7 @@ export function isCapabilities(value: unknown): value is Capabilities {
       (record(transfer) &&
         typeof transfer.export === 'boolean' &&
         typeof transfer.import === 'boolean' &&
+        (transfer.transport === undefined || oneOf(transfer.transport, ['file', 'staged'])) &&
         (transfer.maxUploadBytes === undefined ||
           (positive(transfer.maxUploadBytes) && Number.isSafeInteger(transfer.maxUploadBytes))))) &&
     (limits === undefined ||

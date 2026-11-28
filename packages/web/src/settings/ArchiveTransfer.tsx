@@ -107,13 +107,24 @@ export function ArchiveTransfer({ capabilities }: { capabilities?: Capabilities 
               Undo import
             </Button>
           )}
-          <a
-            className="brew-compact-control"
-            href={`/api/archive/${flow.receipt.id}/previous.brew`}
-            download
-          >
-            Download previous library
-          </a>
+          {flow.staged ? (
+            <button
+              type="button"
+              className="brew-compact-control"
+              onClick={() => void flow.previousFile()}
+              disabled={Boolean(flow.busy) || Boolean(flow.pending)}
+            >
+              Download previous library
+            </button>
+          ) : (
+            <a
+              className="brew-compact-control"
+              href={`/api/archive/${flow.receipt.id}/previous.brew`}
+              download
+            >
+              Download previous library
+            </a>
+          )}
         </section>
       )}
       <ModalSheet
@@ -176,7 +187,9 @@ export function ArchiveTransfer({ capabilities }: { capabilities?: Capabilities 
                 ? 'Replacing the library. Keep this page open…'
                 : flow.busy === 'undo'
                   ? 'Restoring the previous library…'
-                  : 'Exporting the library…'}
+                  : flow.busy === 'previous'
+                    ? 'Downloading the previous library…'
+                    : 'Exporting the library…'}
           </p>
         )}
         {flow.review && (

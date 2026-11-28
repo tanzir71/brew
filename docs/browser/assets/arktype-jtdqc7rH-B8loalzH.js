@@ -1,0 +1,1 @@
+import{i as e}from"./index-feZySD3Z.js";function t(){return(t,n)=>t[e(n)===`output`?`out`:`in`].toJsonSchema(n)}export{t as default};

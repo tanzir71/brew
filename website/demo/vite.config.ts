@@ -8,6 +8,8 @@ import { fileURLToPath } from 'node:url';
 export default defineConfig({
   root: fileURLToPath(new URL('.', import.meta.url)),
   base: './',
+  worker: { format: 'es' },
+  optimizeDeps: { exclude: ['@sqlite.org/sqlite-wasm'] },
   publicDir: fileURLToPath(new URL('../../packages/web/public', import.meta.url)),
   plugins: [
     {

@@ -38,6 +38,8 @@ import { maintainCloudflareNewsletters } from './newsletter-maintenance.js';
 import { CloudflareBrewStorage } from './brew-storage.js';
 import { CloudflareQueryBudget } from './query-budget.js';
 import { resendMailFromEnv } from '../../../packages/core/src/resend-mail.js';
+import { cloudflareArchivePort } from './archive-api.js';
+import { cloudflareArchiveUploadLimit } from './archive-journal.js';
 
 export interface CloudflareWorkerEnv {
   DB: D1Database;
@@ -145,6 +147,12 @@ export function createCloudflareWorker<E extends CloudflareWorkerEnv = Cloudflar
         outputs: { twins: true, feed: true, webhook: true },
         actions: { undo: true },
         limits: { maxFetchesPerRun: network.limit },
+        libraryTransfer: {
+          export: true,
+          import: true,
+          transport: 'staged',
+          maxUploadBytes: cloudflareArchiveUploadLimit,
+        },
       }),
     });
     return { library, storage, identity };
@@ -220,15 +228,41 @@ export function createCloudflareWorker<E extends CloudflareWorkerEnv = Cloudflar
               head,
             );
         }
-        if (!apiPath(url.pathname)) return secured(await env.ASSETS.fetch(request), head);
+        if (!apiPath(url.pathname)) {
+          const asset = await env.ASSETS.fetch(request);
+          // Network workers have their own policy. Permit SQLite compilation only
+          // in the dedicated archive worker, never JavaScript eval in the app.
+          if (
+            /^\/assets\/archive\.worker-[a-zA-Z0-9_-]+\.js$/.test(url.pathname) &&
+            asset.status === 200 &&
+            /javascript/.test(asset.headers.get('Content-Type') ?? '')
+          ) {
+            const headers = new Headers(asset.headers);
+            headers.set(
+              'Content-Security-Policy',
+              securityHeaders['Content-Security-Policy'].replace(
+                "script-src 'self'",
+                "script-src 'self' 'wasm-unsafe-eval'",
+              ),
+            );
+            return secured(new Response(asset.body, { status: asset.status, headers }), head);
+          }
+          return secured(asset, head);
+        }
         // Bootstrap belongs to deployment/background work, never an HTTP read,
         // preview, rejected mutation, or machine-credential admission attempt.
-        const { library, identity } = await services(env, network, false);
-        const app = createApi(library, {
-          mcp: createBrewMcpHandler(library),
-          libraryEpoch: identity.epoch,
-          requireLibraryEpoch: identity.requireLibraryEpoch,
-        });
+        const { library, storage, identity } = await services(env, network, false);
+        const app = createApi(
+          {
+            ...library,
+            stagedArchives: cloudflareArchivePort(storage, () => clock.now().getTime()),
+          },
+          {
+            mcp: createBrewMcpHandler(library),
+            libraryEpoch: identity.epoch,
+            requireLibraryEpoch: identity.requireLibraryEpoch,
+          },
+        );
         app.onError((error, c) => {
           if (!(error instanceof CloudflareLibraryReplaced))
             return result({ error: 'The request could not be completed.' }, 500);

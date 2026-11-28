@@ -32,6 +32,7 @@ import { registerReaderAccess } from './routes/reader-access.js';
 import { registerGoogleReader } from './reader-sync/google-reader.js';
 import { registerFever } from './reader-sync/fever.js';
 import { registerArchiveRoutes } from './routes/archives.js';
+import { registerStagedArchiveRoutes } from './routes/staged-archives.js';
 
 export function createApi(
   services: ApiServices,
@@ -70,6 +71,7 @@ export function createApi(
   registerMcpRoutes(app, options.mcp, services.outputBaseUrl, services.agentAccess);
   registerInstanceRoutes(app, services);
   registerArchiveRoutes(app, services);
+  registerStagedArchiveRoutes(app, services.stagedArchives);
   registerOpenApi(app);
   return app;
 }

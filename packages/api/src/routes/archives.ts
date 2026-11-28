@@ -41,7 +41,7 @@ async function guarded(c: Context, work: () => Response | Promise<Response>) {
     );
   }
 }
-const receiptSchema = object(
+export const receiptSchema = object(
   {
     id: str,
     status: { type: 'string', enum: ['complete', 'undone'] },
@@ -69,14 +69,17 @@ function readPreferences(value: unknown) {
 }
 export function registerArchiveRoutes(
   app: Hono,
-  services: Pick<ApiServices, 'archives' | 'outputBaseUrl'>,
+  services: Pick<ApiServices, 'archives' | 'stagedArchives' | 'outputBaseUrl'>,
 ) {
   app.use('/api/archive/*', async (c, next) => {
     c.header('Cache-Control', 'private, no-store');
     c.header('X-Robots-Tag', 'noindex, nofollow');
     return guarded(c, async () => {
       archiveOwnerBoundary(c.req.raw, services.outputBaseUrl);
-      if (!services.archives)
+      if (
+        !services.archives &&
+        !(services.stagedArchives && c.req.path.startsWith('/api/archive/staged/'))
+      )
         throw new ArchiveError(501, 'Full-library transfer is not available here yet.');
       await next();
       return c.res;

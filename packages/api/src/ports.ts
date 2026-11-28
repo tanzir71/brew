@@ -96,6 +96,7 @@ export interface EventsPort {
 }
 export interface ApiServices {
   archives?: import('./archive-port.js').ArchiveApiPort;
+  stagedArchives?: import('./staged-archive-port.js').StagedArchivePort;
   imageCache?: import('../../core/src/types/images.js').ImageCachePort;
   readerSync?: import('../../core/src/reader-sync.js').ReaderSyncPort;
   agentAccess?: ServicePort<import('../../core/src/agent-access.js').AgentAccessPort>;

@@ -627,6 +627,7 @@ export const schemas: Record<string, SchemaObject> = {
         {
           export: bool,
           import: bool,
+          transport: values('file', 'staged'),
           maxUploadBytes: { ...int, minimum: 512, maximum: 0xffffffff },
         },
         ['export', 'import'],

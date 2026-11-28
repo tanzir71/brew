@@ -64,13 +64,12 @@ headers for the same owner checks; those private objects never go to the network
 Initialization defers lease recovery and scheduling until Undo expires.
 
 The actual Chromium/Firefox × OPFS/IndexedDB owner workflow and
-storage-to-Node-to-storage round trip exist. Cloudflare transfer remains
-unfinished and its full-library controls remain disabled. The remaining
-client-state portability audit is also open. A raw SQLite download or OPML
-export is not equivalent to this feature.
+storage-to-Node-to-storage round trip exist. The Cloudflare owner workflow also
+exists in current source builds, including client-side file processing and reload
+Undo. The remaining client-state portability audit is open. A raw SQLite download
+or OPML export is not equivalent to this feature.
 
-Cloudflare's storage foundation is implemented, but its product transfer port is
-still unfinished. `CloudflareArchiveSnapshots` captures the personal tables,
+`CloudflareArchiveSnapshots` captures the personal tables,
 typed row descriptors, sequence high-water marks and text byte pieces in one
 native D1 transaction. Migration 21 stores pieces in the private
 `__brew_archive_cells` table; no piece exceeds 32 KiB. This avoids expanding a
@@ -78,11 +77,27 @@ large, quote-heavy original into a JSON storage row. The bounded row/cell reader
 support later client-side construction of the same canonical SQLite archive.
 Repeated snapshot nonces recover the existing immutable result.
 
-The lower-level replacement primitive verifies its ready snapshot and row types,
-restores personal rows and FTS, preserves sequences, and rotates identity in one
-D1 batch. It is not an owner-facing import API: upload admission, review,
-confirmed replacement, durable Undo and the client file transport must be wired
-before enabling Cloudflare controls.
+The replacement primitive verifies its ready snapshot and row types, restores
+personal rows and FTS, preserves personal sequence history and D1's own ledger
+sequence, and rotates identity in one batch. `CloudflareArchiveJournal` adds
+nonce-bound upload, immutable review, exact before/current comparison, confirmed
+replacement, receipt recovery, thirty-second conditional Undo and a one-day
+previous-library download. Concurrent retries recover the same saved result.
+Late failures roll back personal rows, search, identity and receipt together.
+
+The shared API exposes an owner-only staged transport. The existing settings
+flow selects it through capabilities rather than target-name branches. The same
+pinned client SQLite worker verifies checksum/schema/ledger/integrity, upgrades
+older supported images and constructs the canonical portable file. Neither the
+Worker nor D1 executes imported DDL or holds the full SQLite file in memory.
+Chunks retain text bytes, including NUL and multibyte boundaries. Row pages have
+at most 64 descriptors; byte pages span fields and rows, with at most 512 records
+and 256 KiB of original bytes. Hex JSON requests are bounded to 600 KiB. Native
+inserts bind at most 96 values per statement. The client checks page order,
+contiguity, lengths and UTF-8 before creating a file. This avoids one HTTP request
+per text field for larger libraries. Expired staging and recovery copies are
+cleaned when the next export or upload begins; expired backups are not shown by
+the recent-receipt endpoint.
 
 Every adapter in a Cloudflare invocation shares one captured library identity.
 A read-only JSON-path precondition and the actual queries run in the same atomic
@@ -103,6 +118,19 @@ local runtime checks. The design relies on the documented
 [D1 batch and primary-binding behavior](https://developers.cloudflare.com/d1/worker-api/d1-database/)
 and [D1 limits](https://developers.cloudflare.com/d1/platform/limits/); `dump()`
 is restricted to alpha-era databases and is not used.
+
+The dedicated archive worker's asset policy permits WASM compilation. The app
+and ordinary scripts retain their existing policy without JavaScript eval.
+Network workers use their own response policy; see the browser documentation for
+[worker CSP](https://developer.mozilla.org/en-US/docs/Web/API/Web_Workers_API/Using_web_workers#content_security_policy)
+and [WASM script policy](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/script-src#unsafe_webassembly_execution).
+
+After building the native app, run `npm run cloudflare:archive:verify` for the
+actual Chromium/Firefox → owner Access → Worker → D1 → client SQLite flow.
+It uses an isolated native test harness, records screenshots/downloads privately,
+checks every request against the existing fifty-call ceiling, and never deploys
+or changes an account. The published npm artifacts are unchanged; current-source
+deployment is required for this checkpoint.
 
 Run the independent runtime check after building Node and the browser module:
 
