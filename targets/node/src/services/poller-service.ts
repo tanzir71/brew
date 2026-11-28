@@ -24,12 +24,13 @@ export class PollerService {
     private readonly ingest: Ingest = () => 0,
     private readonly now: () => Date = () => new Date(),
     private readonly cycleComplete: CycleComplete = () => undefined,
+    private readonly cycleError: (error: unknown) => void = () => undefined,
   ) {}
 
   start(): void {
     if (!this.task)
       this.task = cron.schedule('* * * * *', () => {
-        void this.pollDue();
+        void this.pollDue().catch(this.cycleError);
       });
   }
   stop(): void {

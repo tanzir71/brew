@@ -1,3 +1,4 @@
+import { ReadingMarkup } from '../components/ReadingMarkup';
 import { useWebMcpSurface } from '../webmcp/useWebMcpSurface';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -46,7 +47,10 @@ export function LetterPane({
   const client = useQueryClient();
   const opened = useRef(false);
   useWebMcpSurface(pane, { names: ['get_item', 'star', 'tag'], ids: [letter.id] });
-  useWebMcpSurface(pane, { names: ['mark_read'], fixed: { target: { kind: 'items', ids: [letter.id] } } });
+  useWebMcpSurface(pane, {
+    names: ['mark_read'],
+    fixed: { target: { kind: 'items', ids: [letter.id] } },
+  });
   const [tagsOpen, setTagsOpen] = useState(false);
   const [more, setMore] = useState(false);
   const moreTrigger = useRef<HTMLButtonElement>(null);
@@ -364,15 +368,14 @@ export function LetterPane({
             )}
           </div>
         ) : (
-          <div
+          <ReadingMarkup
             className="letters-html"
-            dangerouslySetInnerHTML={{
-              __html:
-                letter.fullTextHtml ??
-                letter.contentHtml ??
-                letter.summaryHtml ??
-                '<p>This letter has no readable body.</p>',
-            }}
+            html={
+              letter.fullTextHtml ??
+              letter.contentHtml ??
+              letter.summaryHtml ??
+              '<p>This letter has no readable body.</p>'
+            }
           />
         )}
       </div>

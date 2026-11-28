@@ -36,11 +36,28 @@ temporary triggers guard writes. A native iterator retains its checked snapshot
 until exhausted or returned. Browser transactions check admission inside their
 existing storage-worker queue. Reopening creates a fresh service scope.
 
-Current implementation status: Node/browser primitives and the real
-Chromium/Firefox storage-to-Node-to-storage round trip exist. Shared UI,
-confirmation, durable Undo, content admission and Cloudflare transfer are
-unfinished. Full-library controls remain disabled in the product. A raw
-SQLite download or OPML export is not equivalent to this feature.
+Node exposes owner-only export, file review, confirmed replacement, durable Undo
+and previous-library download through the shared capability-gated settings UI.
+Before/after snapshots and receipts live in the private transfer tables. Reviews
+expire after five minutes and reject changes since review. Import and Undo each
+replace the full personal library and their receipt in the same transaction.
+Undo lasts thirty seconds and refuses to overwrite newer changes; previous
+libraries remain downloadable for a day. Retried confirmations reuse the saved
+receipt, including after a process restart.
+
+Node swaps the entire service graph after replacement. HTTP requests retain
+their original graph; old native connections and cached statements cannot act
+on the new identity. The app's fetch transport also retains its library identity:
+an old tab's requests cannot use reused IDs after import. Imported libraries
+require that identity on browser writes. Scheduled processing pauses during the
+Undo window. Target-owned activation settings join the after-snapshot before
+the success response. Article/letter/Brew/preview reading surfaces sanitize HTML
+again at the DOM; archived display content and raw originals stay unchanged.
+
+Node/browser primitives and the real Chromium/Firefox storage-to-Node-to-storage
+round trip exist. Browser product transfer and Cloudflare transfer remain
+unfinished and their full-library controls remain disabled. A raw SQLite
+download or OPML export is not equivalent to this feature.
 
 Run the independent runtime check after building Node and the browser module:
 

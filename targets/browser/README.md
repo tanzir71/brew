@@ -41,7 +41,7 @@ library snapshot; `createBrowserArchive()` and `inspectBrowserArchive()` constru
 and validate the `.brew` file in an isolated memory-only worker. The private
 `replaceArchive()` operation requires quiescing the owning services first and
 closing/reopening storage afterwards. It waits for persistence and rejects old
-service scopes after success. Product controls remain disabled until confirmation,
+service scopes after success. Browser product controls remain disabled until confirmation,
 durable Undo, content admission and all-target transfer are complete. See the
 [format and adapter contract](../../packages/db/ARCHIVES.md). The additional
 `npm run browser:archive:verify` check restores a real browser export into Node,

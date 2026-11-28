@@ -63,9 +63,10 @@ until their implementations are wired in; malformed responses and failed refresh
 do not expose capability data to feature controls.
 
 Open `/settings/runs` (or the Reader's Mode chip) for the current instance,
-capability table, and setup guides. Unavailable connections stay visible. Complete
-`.brew` transfer is disabled until the cross-target archive support arrives;
-the data guide offers the existing OPML export and Node backup command.
+capability table, and setup guides. Unavailable connections stay visible. Node
+supports private `.brew` export, reviewed import and durable Undo there; see the
+[library transfer guide](docs/library-transfer.md). Browser and Cloudflare transfer
+remain in development. The data guide also offers OPML and the Node backup command.
 
 Settings → **General** and **Reading** open native dialogs at
 `/settings/runs#preferences-general` and `#preferences-reading`. Changes save in

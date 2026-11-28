@@ -94,19 +94,26 @@ export function SetupDialog({
   const ref = useRef<HTMLDialogElement>(null);
   const guide = guides[topic];
   const steps =
-    topic === 'outputs'
+    topic === 'data' && capabilities?.libraryTransfer?.export
       ? [
-          capabilities?.outputs?.twins
-            ? 'Open a saved issue and use its Markdown or JSON link in the Read rail.'
-            : 'Issue text formats need a supported instance. Read saved issues in Brew or preview them in Compose.',
-          capabilities?.outputs?.feed
-            ? 'Enable Atom and JSON feed in Schedule & delivery, then subscribe using the Read rail’s Atom feed link. Turning the channel off disables the subscription.'
-            : 'Issue feeds need a supported instance. You can preview an Atom issue in Compose.',
-          capabilities?.outputs?.webhook
-            ? 'Enable Webhook in Schedule & delivery and choose its destination.'
-            : 'Webhook delivery needs setup on this instance.',
+          'Export one .brew file to keep your library, rules, Brews, settings and supported browser preferences together. The file includes private letters and credentials.',
+          'Use the transfer controls in Where Brew runs to choose an archive, review the current and incoming content, then confirm replacing the library.',
+          'Undo is available for 30 seconds while the restored library remains unchanged. The previous library can also be downloaded for a day.',
+          'Connections tied to a host may need setup after moving. Other copies enable transfer only when they support it.',
         ]
-      : guide.steps;
+      : topic === 'outputs'
+        ? [
+            capabilities?.outputs?.twins
+              ? 'Open a saved issue and use its Markdown or JSON link in the Read rail.'
+              : 'Issue text formats need a supported instance. Read saved issues in Brew or preview them in Compose.',
+            capabilities?.outputs?.feed
+              ? 'Enable Atom and JSON feed in Schedule & delivery, then subscribe using the Read rail’s Atom feed link. Turning the channel off disables the subscription.'
+              : 'Issue feeds need a supported instance. You can preview an Atom issue in Compose.',
+            capabilities?.outputs?.webhook
+              ? 'Enable Webhook in Schedule & delivery and choose its destination.'
+              : 'Webhook delivery needs setup on this instance.',
+          ]
+        : guide.steps;
   useLayoutEffect(() => {
     const dialog = ref.current!;
     const previous = document.activeElement as HTMLElement | null;
@@ -159,6 +166,11 @@ export function SetupDialog({
       {topic === 'data' && capabilities?.readState === 'server' && (
         <a className="runs-button" href="/api/opml/export" download data-brew-action="export-opml">
           Export OPML
+        </a>
+      )}
+      {topic === 'data' && capabilities?.libraryTransfer?.import && (
+        <a className="runs-button" href="#library-transfer">
+          Open library transfer controls
         </a>
       )}
       {topic === 'newsletters' && (

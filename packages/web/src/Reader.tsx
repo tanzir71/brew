@@ -1,3 +1,5 @@
+import { ReadingMarkup } from './components/ReadingMarkup';
+import { readingLink } from './readingLink';
 import { useWebMcpSurface } from './webmcp/useWebMcpSurface';
 import { subscribeReaderEvents } from './readerEvents';
 import { agentPageHref } from './agentLocation';
@@ -159,7 +161,10 @@ export function Reader({
             url: string;
           };
           const notification = new Notification(article.title, { body: 'Matched a Brew rule' });
-          notification.onclick = () => window.open(article.url, '_blank', 'noopener,noreferrer');
+          notification.onclick = () => {
+            const url = readingLink(article.url);
+            if (url) window.open(url, '_blank', 'noopener,noreferrer');
+          };
         } catch {
           // Ignore malformed events without interrupting the live reader connection.
         }
@@ -963,7 +968,8 @@ function ArticleList({ selection }: { selection: Selection }) {
       }
       if (key === 'v') {
         event.preventDefault();
-        window.open(article.url, '_blank', 'noopener,noreferrer');
+        const url = readingLink(article.url);
+        if (url) window.open(url, '_blank', 'noopener,noreferrer');
       }
     };
     window.addEventListener('keydown', keydown);
@@ -1358,7 +1364,8 @@ function ArticleRow({
             </button>
             <a
               data-brew-action="open-original"
-              href={article.url}
+              href={readingLink(article.url)}
+              aria-disabled={!readingLink(article.url)}
               target="_blank"
               rel="noopener noreferrer"
               aria-label="Open original"
@@ -1402,9 +1409,9 @@ function ArticleRow({
             {openButton}
           </Heading>
           {article.summaryHtml && (
-            <div
+            <ReadingMarkup
               className="mt-2 line-clamp-2 text-sm text-soft"
-              dangerouslySetInnerHTML={{ __html: article.summaryHtml }}
+              html={article.summaryHtml}
             />
           )}
         </div>
@@ -1428,9 +1435,9 @@ function ArticleRow({
           {openButton}
         </Heading>
         {article.summaryHtml && (
-          <div
+          <ReadingMarkup
             className="mt-1 line-clamp-2 text-sm text-soft"
-            dangerouslySetInnerHTML={{ __html: article.summaryHtml }}
+            html={article.summaryHtml}
           />
         )}
       </div>

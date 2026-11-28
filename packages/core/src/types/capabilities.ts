@@ -21,6 +21,7 @@ export interface Capabilities {
   outputs?: { twins?: boolean; feed: boolean; webhook: boolean };
   actions?: { undo: boolean };
   limits?: { maxFetchesPerRun?: number };
+  libraryTransfer?: { export: boolean; import: boolean; maxUploadBytes?: number };
 }
 
 const record = (value: unknown): value is Record<string, unknown> =>
@@ -38,6 +39,7 @@ export function isCapabilities(value: unknown): value is Capabilities {
   const ai = value.ai;
   const limits = value.limits;
   const outputs = value.outputs;
+  const transfer = value.libraryTransfer;
   return (
     oneOf(value.mode, ['browser', 'node', 'cloudflare', 'php-lite', 'static']) &&
     oneOf(value.fetch, ['direct', 'relay', 'extension', 'build-time']) &&
@@ -68,6 +70,12 @@ export function isCapabilities(value: unknown): value is Capabilities {
         (outputs.twins === undefined || typeof outputs.twins === 'boolean') &&
         typeof outputs.feed === 'boolean' &&
         typeof outputs.webhook === 'boolean')) &&
+    (transfer === undefined ||
+      (record(transfer) &&
+        typeof transfer.export === 'boolean' &&
+        typeof transfer.import === 'boolean' &&
+        (transfer.maxUploadBytes === undefined ||
+          (positive(transfer.maxUploadBytes) && Number.isSafeInteger(transfer.maxUploadBytes))))) &&
     (limits === undefined ||
       (record(limits) &&
         (limits.maxFetchesPerRun === undefined ||

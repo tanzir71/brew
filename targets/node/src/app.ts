@@ -7,23 +7,17 @@ import type { OutboundMailPort } from '../../../packages/core/src/types/delivery
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { fileURLToPath } from 'node:url';
-import { createApi, securityHeaders } from '../../../packages/api/src/app.js';
-import { json } from '../../../packages/api/src/http.js';
+import path from 'node:path';
+import { securityHeaders } from '../../../packages/api/src/app.js';
+import type { Hono } from 'hono';
+import { Hono as Router } from 'hono';
 import { openDatabase, type BrewDatabase } from './db/database.js';
 import { mountApi } from './hono-transport.js';
-import { nodeApiServices } from './ports/api-services.js';
-import { PollerService } from './services/poller-service.js';
-import { IngestPipeline } from './services/ingest-pipeline.js';
-import { SseBroker } from './services/sse-broker.js';
-import { RulesService } from './services/rules-service.js';
-import { BrewService } from './services/brew-service.js';
-import { NewsletterService } from './services/newsletter-service.js';
-import { InboundWebhook } from './services/inbound-webhook.js';
-import { ImapPoller, type ImapClientFactory } from './services/imap-poller.js';
+import type { ImapClientFactory } from './services/imap-poller.js';
 import type { NodeInboundConfig } from './inbound-config.js';
-import type { NewsletterIngestResult } from '../../../packages/core/src/types/newsletters.js';
-import { activateInboundAddress } from './ports/inbound-address.js';
-import { createBrewMcpHandler } from '../../../packages/api/src/mcp.js';
+import { createNodeRuntime, type NodeRuntime } from './runtime.js';
+import { NodeArchiveOwner } from './ports/archive-owner.js';
+import { ArchiveError, type ArchiveReceipt } from '../../../packages/core/src/archive.js';
 import type { ApiServices } from '../../../packages/api/src/ports.js';
 
 export function nodeServices(app: FastifyInstance): ApiServices {
@@ -31,6 +25,26 @@ export function nodeServices(app: FastifyInstance): ApiServices {
 }
 
 const webDirectory = fileURLToPath(new URL('../../../packages/web/dist/', import.meta.url));
+function unavailableApi(message: string) {
+  const api = new Router();
+  api.all('*', (c) => {
+    c.header('Retry-After', '1');
+    c.header('Cache-Control', 'private, no-store');
+    return c.json({ error: message }, 503);
+  });
+  return api;
+}
+function recoveryApi(api: Hono) {
+  const recovery = new Router();
+  recovery.all('*', (c) =>
+    c.req.path.startsWith('/api/archive/')
+      ? api.fetch(c.req.raw)
+      : unavailableApi(
+          'The library was restored but Brew could not reopen it. Use archive Undo or restart the server.',
+        ).fetch(c.req.raw),
+  );
+  return recovery;
+}
 
 export async function createApp(
   options: {
@@ -47,9 +61,22 @@ export async function createApp(
     imapClientFactory?: ImapClientFactory;
     logger?: false;
     webmcp?: boolean;
+    archiveMaxUploadBytes?: number;
   } = {},
 ): Promise<FastifyInstance> {
   const publicUrl = outputBaseUrl(options.publicUrl);
+  const archiveMaxUploadBytes =
+    options.archiveMaxUploadBytes ??
+    (process.env.BREW_ARCHIVE_MAX_UPLOAD_BYTES
+      ? Number(process.env.BREW_ARCHIVE_MAX_UPLOAD_BYTES)
+      : undefined);
+  if (
+    archiveMaxUploadBytes !== undefined &&
+    (!Number.isSafeInteger(archiveMaxUploadBytes) ||
+      archiveMaxUploadBytes < 512 ||
+      archiveMaxUploadBytes > 0xffffffff)
+  )
+    throw new Error('BREW_ARCHIVE_MAX_UPLOAD_BYTES must be an integer between 512 and 4294967295.');
   if (options.smtp && !publicUrl)
     throw new Error('BREW_PUBLIC_URL is required for SMTP links and images.');
   if (options.outboundMail?.kind === 'resend' && !publicUrl)
@@ -97,127 +124,99 @@ export async function createApp(
     (_request, body, done) => done(null, body),
   );
   const database = options.database ?? openDatabase();
-  const broker = new SseBroker();
-  const brewService = new BrewService(database, options.clock, {
-    mail: outboundMail,
-    fetcher: options.fetcher ?? globalThis.fetch,
-    baseUrl: publicUrl,
-  });
-  const rules = new RulesService(
-    database,
-    options.fetcher,
-    (article) => broker.publish('notification', article),
-    options.clock,
-  );
-  const ingest = new IngestPipeline(database, rules);
-  const newsletters = new NewsletterService(database, options.clock, rules);
-  const notifyLetter = (result: NewsletterIngestResult) => {
-    broker.publish('article:new', { count: 1, feeds: [{ feedId: result.feedId, count: 1 }] });
-  };
-  const inbound = options.inbound;
-  activateInboundAddress(database, inbound);
-  const inboundEmail =
-    inbound && inbound.kind !== 'imap'
-      ? new InboundWebhook(database, inbound, newsletters, notifyLetter, options.clock)
-      : undefined;
-  const imap =
-    inbound?.kind === 'imap'
-      ? new ImapPoller(
-          database,
-          inbound.imap,
-          (raw) => newsletters.ingest(raw),
-          notifyLetter,
-          options.imapClientFactory,
-          (result) => {
-            if (result.error || result.rejected)
-              app.log.warn({ inbound: 'imap', ...result }, 'Inbound mailbox poll needs attention.');
-          },
-        )
-      : null;
-  const poller = new PollerService(
-    database,
-    options.fetcher,
-    (feed, incoming) => ingest.ingest(feed, incoming),
-    undefined,
-    (results) => {
-      const changed = results.filter((result) => result.newItems > 0);
-      if (changed.length)
-        broker.publish('article:new', {
-          count: changed.reduce((sum, result) => sum + result.newItems, 0),
-          feeds: changed.map(({ feedId, newItems }) => ({ feedId, count: newItems })),
-        });
-    },
-  );
-  const services = nodeApiServices(database, poller, broker, options.fetcher, {
+  const filename =
+    database.sqlite.name === ':memory:'
+      ? ':memory:'
+      : database.sqlite.name
+        ? path.resolve(database.sqlite.name)
+        : '';
+  let runtime: NodeRuntime;
+  let switching = false;
+  let recoveryOnly = false;
+  let transitionNeedsRestart = false;
+  const retired = new Set<Promise<void>>();
+  const runtimeOptions = {
     ...options,
-    webmcp: options.webmcp ?? process.env.BREW_WEBMCP === '1',
     publicUrl,
     outboundMail,
-    inboundEmail,
-    inboundMail: inbound ? (inbound.kind === 'imap' ? 'imap' : 'webhook') : null,
-  });
-  const actionTimer = setInterval(() => services.actions?.cleanup(), 5_000);
-  app.decorate('brewServices', services);
-  const mcp = createBrewMcpHandler(services);
-  actionTimer.unref();
-  const api = createApi(services, {
-    mcp,
-    notFound: options.serveWeb
-      ? undefined
-      : (c) =>
-          json(
-            c,
-            {
-              message: `Route ${c.req.method}:${new URL(c.req.url).pathname}${new URL(c.req.url).search} not found`,
-              error: 'Not Found',
-              statusCode: 404,
-            },
-            404,
-          ),
-  });
-  mountApi(app, api);
-  const brewRuns = new Set<Promise<unknown>>();
-  const brewTimer = options.startPoller
-    ? setInterval(() => {
-        const processing = ingest.resumePending().then((steps) => {
-          if (steps > 0) broker.publish('article:new', { count: 0, feeds: [] });
-          return steps;
-        });
-        brewRuns.add(processing);
-        void processing
-          .catch((error) => app.log.error(error))
-          .finally(() => brewRuns.delete(processing));
-        const pruning = newsletters.prune();
-        brewRuns.add(pruning);
-        void pruning.catch((error) => app.log.error(error)).finally(() => brewRuns.delete(pruning));
-        const pending = brewService.runPendingScheduled();
-        brewRuns.add(pending);
-        void pending.catch((error) => app.log.error(error)).finally(() => brewRuns.delete(pending));
-      }, 60_000)
-    : null;
-  if (options.startPoller) {
-    await ingest.resumePending();
-    await brewService.runPendingScheduled(false);
-    await newsletters.prune();
-    poller.start();
-    imap?.start();
-  }
-  // Stop live streams before Fastify waits for sockets to drain.
-  app.addHook('preClose', async () => {
-    clearInterval(actionTimer);
-    if (brewTimer) clearInterval(brewTimer);
-    broker.close();
-    await mcp.close();
-  });
+    log: app.log,
+    webmcp: options.webmcp ?? process.env.BREW_WEBMCP === '1',
+  };
+  let archives: NodeArchiveOwner | undefined;
+  if (filename && filename !== ':memory:')
+    archives = new NodeArchiveOwner(
+      filename,
+      async (apply, activated) => {
+        if (switching) throw new ArchiveError(409, 'Another library transfer is still finishing.');
+        switching = true;
+        const previous = runtime;
+        let receipt: ArchiveReceipt | undefined;
+        try {
+          await previous.pause();
+          receipt = apply();
+          const nextDatabase = openDatabase(filename);
+          let next: NodeRuntime;
+          try {
+            next = createNodeRuntime(nextDatabase, { ...runtimeOptions, archives });
+          } catch (error) {
+            nextDatabase.close();
+            throw error;
+          }
+          runtime = next;
+          next.startAfterUndoWindow();
+          activated?.();
+          recoveryOnly = false;
+          transitionNeedsRestart = false;
+          return receipt;
+        } catch (error) {
+          if (!receipt) {
+            if (!recoveryOnly) await previous.start();
+            throw error;
+          }
+          // The transaction is already durable. Keep owner recovery routes available even if
+          // a new runtime cannot be created; never report that the old library was retained.
+          recoveryOnly = runtime === previous;
+          transitionNeedsRestart = true;
+          try {
+            activated?.();
+          } catch (activationError) {
+            app.log.error(activationError);
+          }
+          app.log.error(error);
+          return { ...receipt, restartRequired: true };
+        } finally {
+          switching = false;
+          if (runtime !== previous) {
+            const closing = previous.close(true);
+            retired.add(closing);
+            void closing
+              .catch((error) => app.log.error(error))
+              .finally(() => retired.delete(closing));
+          }
+        }
+      },
+      () => options.clock?.now().getTime() ?? Date.now(),
+      archiveMaxUploadBytes,
+      () => transitionNeedsRestart,
+    );
+  runtime = createNodeRuntime(database, { ...runtimeOptions, archives });
+  app.decorate('brewServices', { getter: () => runtime.services });
+  mountApi(
+    app,
+    () =>
+      switching
+        ? unavailableApi('Brew is finishing a library transfer. Retry shortly.')
+        : recoveryOnly
+          ? recoveryApi(runtime.api)
+          : runtime.api,
+    archives ? { maxUploadBytes: archives.maxUploadBytes, publicUrl } : undefined,
+  );
+  await runtime.start();
+  app.addHook('preClose', () => runtime.stopStreams());
   app.addHook('onClose', async () => {
-    poller.stop();
-    await imap?.stop();
-    if (brewTimer) clearInterval(brewTimer);
-    await Promise.allSettled(brewRuns);
-    await services.actions?.drain();
-    services.actions?.cleanup();
+    await runtime.close(recoveryOnly);
+    await Promise.allSettled(retired);
     smtp?.close();
-    database.close();
   });
 
   if (options.serveWeb) {

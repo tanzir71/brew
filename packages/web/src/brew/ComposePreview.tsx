@@ -1,3 +1,4 @@
+import { ReadingMarkup } from '../components/ReadingMarkup';
 import { useEffect, useState } from 'react';
 import type { BrewConfigDraft, BrewPreview, BrewSnapshotSection } from '@brew/core/types/brew';
 import { Button, Avatar, SegmentedControl } from '../components/controls';
@@ -221,10 +222,7 @@ function PreviewSection({
       {section.kind === 'divider' ? (
         <hr />
       ) : section.kind === 'note' ? (
-        <div
-          className="compose-note-preview"
-          dangerouslySetInnerHTML={{ __html: section.noteHtml ?? '' }}
-        />
+        <ReadingMarkup className="compose-note-preview" html={section.noteHtml} />
       ) : (
         <>
           {section.depth === 'brief' && (
@@ -269,14 +267,13 @@ function PreviewSection({
                       </p>
                     )}
                     {section.depth !== 'title' && section.depth !== 'brief' && (
-                      <div
+                      <ReadingMarkup
                         className="compose-preview-excerpt"
-                        dangerouslySetInnerHTML={{
-                          __html:
-                            section.depth === 'full'
-                              ? (item.contentHtml ?? item.summaryHtml ?? '')
-                              : (item.summaryHtml ?? ''),
-                        }}
+                        html={
+                          section.depth === 'full'
+                            ? (item.contentHtml ?? item.summaryHtml ?? '')
+                            : (item.summaryHtml ?? '')
+                        }
                       />
                     )}
                   </div>

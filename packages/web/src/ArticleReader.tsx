@@ -1,3 +1,5 @@
+import { ReadingMarkup } from './components/ReadingMarkup';
+import { readingLink } from './readingLink';
 import { useWebMcpSurface } from './webmcp/useWebMcpSurface';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -299,7 +301,8 @@ function ArticleReaderBody({
                 {extracting ? 'Loading…' : 'Full text'}
               </Button>
               <a
-                href={detail.data.url}
+                href={readingLink(detail.data.url)}
+                aria-disabled={!readingLink(detail.data.url)}
                 target="_blank"
                 rel="noreferrer"
                 data-brew-action="view-original"
@@ -332,7 +335,8 @@ function ArticleReaderBody({
                 {detail.data && (
                   <>
                     <a
-                      href={detail.data.url}
+                      href={readingLink(detail.data.url)}
+                      aria-disabled={!readingLink(detail.data.url)}
                       data-brew-action="view-original"
                       target="_blank"
                       rel="noreferrer"
@@ -539,17 +543,16 @@ function ArticleReaderBody({
                   src={`/api/media?src=${encodeURIComponent(detail.data.enclosureUrl)}`}
                 />
               )}
-              <div
+              <ReadingMarkup
                 data-reading-font={readingPrefs.font ?? 'serif'}
                 data-reading-line-height={readingPrefs.lineHeight ?? 'relaxed'}
                 className={`article-content mt-9 type-reading-body text-ink [&_a]:text-accent [&_a]:underline [&_blockquote]:border-l-2 [&_blockquote]:pl-5 [&_h2]:mt-9 [&_h2]:text-2xl [&_img]:my-7 [&_img]:h-auto [&_img]:max-w-full [&_p]:my-5`}
-                dangerouslySetInnerHTML={{
-                  __html:
-                    detail.data.fullTextHtml ??
-                    detail.data.contentHtml ??
-                    detail.data.summaryHtml ??
-                    '<p>No article content was provided.</p>',
-                }}
+                html={
+                  detail.data.fullTextHtml ??
+                  detail.data.contentHtml ??
+                  detail.data.summaryHtml ??
+                  '<p>No article content was provided.</p>'
+                }
               />
             </article>
           )}
@@ -675,7 +678,12 @@ function ArticleReaderBody({
               ),
             )}
             {!formats.data?.outputs?.twins && <a href="/settings/runs">Set up article outputs</a>}
-            <a href={detail.data.url} target="_blank" rel="noreferrer">
+            <a
+              href={readingLink(detail.data.url)}
+              aria-disabled={!readingLink(detail.data.url)}
+              target="_blank"
+              rel="noreferrer"
+            >
               View original
             </a>
           </div>

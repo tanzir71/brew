@@ -95,6 +95,7 @@ export interface EventsPort {
   subscribe(listener: (event: string, data: unknown) => void, onClose: () => void): () => void;
 }
 export interface ApiServices {
+  archives?: import('./archive-port.js').ArchiveApiPort;
   imageCache?: import('../../core/src/types/images.js').ImageCachePort;
   readerSync?: import('../../core/src/reader-sync.js').ReaderSyncPort;
   agentAccess?: ServicePort<import('../../core/src/agent-access.js').AgentAccessPort>;

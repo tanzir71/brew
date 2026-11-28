@@ -623,6 +623,14 @@ export const schemas: Record<string, SchemaObject> = {
       outputs: object({ twins: bool, feed: bool, webhook: bool }, ['feed', 'webhook']),
       actions: object({ undo: bool }),
       limits: object({ maxFetchesPerRun: int }, []),
+      libraryTransfer: object(
+        {
+          export: bool,
+          import: bool,
+          maxUploadBytes: { ...int, minimum: 512, maximum: 0xffffffff },
+        },
+        ['export', 'import'],
+      ),
     },
     [
       'mode',

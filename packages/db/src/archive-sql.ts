@@ -79,8 +79,27 @@ export function validateArchiveRows(target: ArchiveSql, rows: ArchiveRows) {
     JSON.stringify(expected)
   )
     throw new Error('The transfer snapshot does not match the current Brew schema.');
-  for (const table of rows.tables)
-    for (const row of table.rows)
+  for (const table of rows.tables) {
+    const types = columns(target, table.name).filter((column) => column.hidden === 0);
+    for (const row of table.rows) {
+      if (
+        row.some((value, index) => {
+          const column = types[index];
+          return (
+            !column ||
+            (value === null
+              ? Boolean(column.notnull || column.pk)
+              : /INT/i.test(column.type)
+                ? typeof value !== 'number' || !Number.isSafeInteger(value)
+                : /TEXT|CHAR|CLOB/i.test(column.type)
+                  ? typeof value !== 'string'
+                  : false)
+          );
+        })
+      )
+        throw new Error(
+          'The transfer snapshot contains a value that does not match the Brew schema.',
+        );
       if (
         row.length !== table.columns.length ||
         row.some(
@@ -97,6 +116,8 @@ export function validateArchiveRows(target: ArchiveSql, rows: ArchiveRows) {
         throw new Error(
           'The transfer snapshot contains a value this Brew version cannot preserve.',
         );
+    }
+  }
   const sequences = new Set(
     objects(target)
       .filter((object) => object.type === 'table' && /\bAUTOINCREMENT\b/i.test(object.sql ?? ''))
@@ -198,25 +219,24 @@ export function captureArchiveRows(source: ArchiveSql, canonical: ArchiveSql): A
 }
 /** Caller provides exclusive lifecycle admission; one transaction protects every row and FTS trigger. */
 export function replaceArchiveRows(target: ArchiveSql, rows: ArchiveRows, rotateIdentity = false) {
-  target.transaction(() => {
-    validateArchiveRows(target, rows);
-    target.run('PRAGMA defer_foreign_keys=ON');
-    for (const table of rows.tables) target.run(`DELETE FROM ${archiveQuote(table.name)}`);
-    for (const table of rows.tables) {
-      const fields = table.columns.map(archiveQuote).join(',');
-      const placeholders = table.columns.map(() => '?').join(',');
-      for (const row of table.rows)
-        target.run(
-          `INSERT INTO ${archiveQuote(table.name)}(${fields}) VALUES(${placeholders})`,
-          row,
-        );
-    }
-    target.run('DELETE FROM sqlite_sequence');
-    for (const row of rows.sequences)
-      target.run('INSERT INTO sqlite_sequence(name,seq) VALUES(?,?)', [row.name, row.seq]);
-    if (target.all('PRAGMA foreign_key_check').length)
-      throw new Error('The archive has broken references. Your previous library has been kept.');
-    if (rotateIdentity)
-      target.run('UPDATE __brew_library_identity SET epoch=lower(hex(randomblob(16))) WHERE id=1');
-  });
+  target.transaction(() => writeArchiveRows(target, rows, rotateIdentity));
+}
+/** For a caller already owning the real transaction, including its durable transfer receipt. */
+export function writeArchiveRows(target: ArchiveSql, rows: ArchiveRows, rotateIdentity = false) {
+  validateArchiveRows(target, rows);
+  target.run('PRAGMA defer_foreign_keys=ON');
+  for (const table of rows.tables) target.run(`DELETE FROM ${archiveQuote(table.name)}`);
+  for (const table of rows.tables) {
+    const fields = table.columns.map(archiveQuote).join(',');
+    const placeholders = table.columns.map(() => '?').join(',');
+    for (const row of table.rows)
+      target.run(`INSERT INTO ${archiveQuote(table.name)}(${fields}) VALUES(${placeholders})`, row);
+  }
+  target.run('DELETE FROM sqlite_sequence');
+  for (const row of rows.sequences)
+    target.run('INSERT INTO sqlite_sequence(name,seq) VALUES(?,?)', [row.name, row.seq]);
+  if (target.all('PRAGMA foreign_key_check').length)
+    throw new Error('The archive has broken references. Your previous library has been kept.');
+  if (rotateIdentity)
+    target.run('UPDATE __brew_library_identity SET epoch=lower(hex(randomblob(16))) WHERE id=1');
 }

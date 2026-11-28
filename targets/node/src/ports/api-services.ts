@@ -29,6 +29,7 @@ export function nodeApiServices(
   broker: SseBroker,
   fetcher: typeof fetch = globalThis.fetch,
   options: {
+    archives?: import('../../../../packages/api/src/archive-port.js').ArchiveApiPort;
     outboundMail?: OutboundMailPort;
     publicUrl?: string;
     clock?: ClockPort;
@@ -50,6 +51,7 @@ export function nodeApiServices(
     () => broker.publish('reader:sync', {}),
   );
   return {
+    archives: options.archives,
     readerSync: { access: readerAccess, storage: readerSync },
     actions,
     agentAccess: new NodeAgentAccess(database, actionStorage, options.clock),
@@ -61,6 +63,15 @@ export function nodeApiServices(
       webmcp: options.webmcp === true,
       emailDelivery: options.outboundMail?.kind ?? null,
       inboundMail: options.inboundMail ?? null,
+      ...(options.archives
+        ? {
+            libraryTransfer: {
+              export: true,
+              import: true,
+              maxUploadBytes: options.archives.maxUploadBytes,
+            },
+          }
+        : {}),
     }),
     outboundMail: options.outboundMail,
     inboundEmail: options.inboundEmail,

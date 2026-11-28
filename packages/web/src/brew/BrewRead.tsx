@@ -1,3 +1,5 @@
+import { ReadingMarkup } from '../components/ReadingMarkup';
+import { readingLink } from '../readingLink';
 import {
   useEffect,
   useLayoutEffect,
@@ -279,10 +281,7 @@ export function BrewRead({
                     <h2>{section.title}</h2>
                   </header>
                   {section.kind === 'note' ? (
-                    <div
-                      className="compose-note-preview"
-                      dangerouslySetInnerHTML={{ __html: section.noteHtml ?? '' }}
-                    />
+                    <ReadingMarkup className="compose-note-preview" html={section.noteHtml} />
                   ) : (
                     <hr />
                   )}
@@ -592,14 +591,13 @@ function ReadItem({
             </button>
           </h3>
           {depth !== 'title' && depth !== 'brief' && (item.summaryHtml || item.contentHtml) && (
-            <div
+            <ReadingMarkup
               className={`brew-read-excerpt ${depth === 'full' ? 'brew-read-excerpt--full' : ''}`}
-              dangerouslySetInnerHTML={{
-                __html:
-                  depth === 'full'
-                    ? (item.contentHtml ?? item.summaryHtml ?? '')
-                    : (item.summaryHtml ?? ''),
-              }}
+              html={
+                depth === 'full'
+                  ? (item.contentHtml ?? item.summaryHtml ?? '')
+                  : (item.summaryHtml ?? '')
+              }
             />
           )}
         </div>
@@ -666,7 +664,8 @@ function ReadItem({
           {state.readAt ? 'Mark unread' : 'Mark read'}
         </Button>
         <a
-          href={item.url}
+          href={readingLink(item.url)}
+          aria-disabled={!readingLink(item.url)}
           target="_blank"
           rel="noreferrer"
           aria-label={`Open original · ${item.title}`}

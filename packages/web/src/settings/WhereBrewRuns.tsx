@@ -15,6 +15,7 @@ import {
 } from './capabilityRows';
 import { SetupDialog } from './SetupDialog';
 import { BrowserPreferencesDialog } from './BrowserPreferences';
+import { ArchiveTransfer } from './ArchiveTransfer';
 
 const topics: SetupTopic[] = [
   'newsletters',
@@ -180,20 +181,7 @@ export function WhereBrewRuns() {
               anywhere. Nothing is lost moving between modes; features simply switch on or off.
             </p>
           </section>
-          <div className="runs-transfer">
-            <button type="button" className="runs-button runs-button--primary" disabled>
-              <img src={runAssets.download} alt="" />
-              Export .brew file
-            </button>
-            <button type="button" className="runs-button" disabled>
-              <img src={runAssets.upload} alt="" />
-              Import
-            </button>
-            <a href="#setup-data" className="runs-transfer-help brew-compact-control">
-              <Badge tone="warning">Needs setup</Badge>Set up
-            </a>
-            <span>No exports yet</span>
-          </div>
+          <ArchiveTransfer capabilities={capabilities} />
         </main>
       </div>
       {topic && <SetupDialog topic={topic} capabilities={capabilities} />}

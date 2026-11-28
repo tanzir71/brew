@@ -19,12 +19,53 @@ export interface BrewArchive {
   manifest: ArchiveManifest;
   database: Uint8Array<ArrayBuffer>;
 }
+export class ArchiveError extends Error {
+  constructor(
+    readonly status: 400 | 403 | 404 | 409 | 410 | 413 | 428 | 501,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+export interface ArchiveReview {
+  id: string;
+  source: ArchiveManifest['source'];
+  createdAt: string;
+  expiresAt: string;
+  incoming: Record<string, number>;
+  current: Record<string, number>;
+}
+export interface ArchiveReceipt {
+  id: string;
+  status: 'complete' | 'undone';
+  completedAt: string;
+  expiresAt: string;
+  canUndo: boolean;
+  preferences?: Record<string, string>;
+  restartRequired?: boolean;
+}
 const text = new TextEncoder();
 function check(value: boolean, message: string): asserts value {
   if (!value) throw new Error(message);
 }
 const object = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
+export function archivePreferences(value: unknown): Record<string, string> | undefined {
+  if (value === undefined) return undefined;
+  check(
+    object(value) &&
+      Object.keys(value).length <= 64 &&
+      Object.entries(value).every(
+        ([key, value]) =>
+          /^[a-z][a-zA-Z0-9]{0,63}$/.test(key) &&
+          !['constructor', 'prototype'].includes(key) &&
+          typeof value === 'string' &&
+          value.length <= 256,
+      ),
+    'The Brew archive preferences are invalid.',
+  );
+  return Object.fromEntries(Object.entries(value)) as Record<string, string>;
+}
 export function archiveManifest(value: unknown): ArchiveManifest {
   check(
     object(value) && value.format === 'brew' && value.version === 1,
@@ -63,19 +104,7 @@ export function archiveManifest(value: unknown): ArchiveManifest {
       new Set(value.migrations).size === value.migrations.length,
     'The Brew archive migration list is invalid.',
   );
-  if (value.preferences !== undefined)
-    check(
-      object(value.preferences) &&
-        Object.keys(value.preferences).length <= 64 &&
-        Object.entries(value.preferences).every(
-          ([key, value]) =>
-            /^[a-z][a-zA-Z0-9]{0,63}$/.test(key) &&
-            !['constructor', 'prototype'].includes(key) &&
-            typeof value === 'string' &&
-            value.length <= 256,
-        ),
-      'The Brew archive preferences are invalid.',
-    );
+  const preferences = archivePreferences(value.preferences);
   return {
     format: 'brew',
     version: 1,
@@ -83,13 +112,7 @@ export function archiveManifest(value: unknown): ArchiveManifest {
     source: value.source as Capabilities['mode'],
     migrations: [...value.migrations] as string[],
     database: { file: 'library.sqlite', bytes: database.bytes, sha256: database.sha256 },
-    ...(value.preferences === undefined
-      ? {}
-      : {
-          preferences: Object.fromEntries(
-            Object.entries(value.preferences as Record<string, string>),
-          ),
-        }),
+    ...(preferences === undefined ? {} : { preferences }),
   };
 }
 /** Only a cheap header check; target adapters must also validate schema, integrity and references. */
