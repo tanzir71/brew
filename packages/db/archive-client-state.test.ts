@@ -16,6 +16,8 @@ import {
 } from '../core/src/archive-client-state.js';
 import { archiveCellBytes } from '../core/src/archive-transfer.js';
 import { captureArchiveRows, type ArchiveSql } from './src/archive-sql.js';
+import { sameClientState } from './src/archive-client-binding.js';
+import type { ArchiveClientState } from '../core/src/archive-client-state.js';
 
 let sqlite3: Sqlite3Static;
 const directory = fileURLToPath(new URL('./migrations/', import.meta.url));
@@ -65,6 +67,55 @@ function pieces(bytes: Uint8Array) {
   return result;
 }
 for (const kind of ['native', 'wasm'] as const) {
+  it(`${kind}: compares exact Undo local projections across empty, split-suffix and multi-piece snapshots`, async () => {
+    const f = fixture(kind);
+    try {
+      for (const length of [0, 32768, 32769, 32770, 65538]) {
+        const local: ArchiveClientState = {
+          version: 1,
+          entries: length ? [['local', 'brew:saved-searches', '']] : [],
+        };
+        if (length) local.entries[0]![2] = 'x'.repeat(length - encodeClientState(local).length);
+        const full: ArchiveClientState = {
+          version: 1,
+          entries: [...local.entries, ['session', 'brew:saved-search-undo', 'original\0λ\ud800']],
+        };
+        const portable = await stageClientState(f.store(), id(), local, true);
+        const source = await stageClientState(f.store(), id(), full, true);
+        expect(sameClientState(f.sql, portable, source)).toBe(false);
+        expect(sameClientState(f.sql, portable, source, true)).toBe(true);
+        expect(sameClientState(f.sql, source, portable, true)).toBe(false);
+        const foreign = await stageClientState(
+          f.store(),
+          id(),
+          {
+            version: 1,
+            entries: [...local.entries, ['session', 'brew:saved-search-undo', 'foreign']],
+          },
+          true,
+        );
+        expect(sameClientState(f.sql, foreign, source, true)).toBe(false);
+        if (length) {
+          const changed = await stageClientState(
+            f.store(),
+            id(),
+            {
+              version: 1,
+              entries: [['local', 'brew:saved-searches', 'y' + local.entries[0]![2].slice(1)]],
+            },
+            true,
+          );
+          expect(sameClientState(f.sql, changed, source, true)).toBe(false);
+          const empty = await stageClientState(f.store(), id(), { version: 1, entries: [] }, true);
+          expect(sameClientState(f.sql, empty, source, true)).toBe(false);
+        }
+        f.sql.run('DELETE FROM __brew_archive_cells WHERE job_id=? AND part=0', [portable]);
+        expect(sameClientState(f.sql, portable, source, true)).toBe(false);
+      }
+    } finally {
+      f.close();
+    }
+  });
   it(`${kind}: resumes a partially uploaded batch and verifies every existing prefix on retry`, async () => {
     const f = fixture(kind);
     try {
@@ -80,14 +131,12 @@ for (const kind of ['native', 'wasm'] as const) {
         nonce = id(),
         chunks = pieces(bytes);
       await expect(
-        f
-          .store()
-          .begin(nonce, {
-            bytes: bytes.length,
-            entries: 1,
-            recovery: false,
-            expectedEpoch: '0'.repeat(32),
-          }),
+        f.store().begin(nonce, {
+          bytes: bytes.length,
+          entries: 1,
+          recovery: false,
+          expectedEpoch: '0'.repeat(32),
+        }),
       ).rejects.toMatchObject({ status: 409 });
       await f.store().begin(nonce, { bytes: bytes.length, entries: 1, recovery: false });
       await f.store().put(nonce, 0, chunks.slice(0, 3));

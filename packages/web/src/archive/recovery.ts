@@ -24,6 +24,8 @@ import {
   readClientIntent,
   saveClientIntent,
   transferTab,
+  rememberTransferSession,
+  ownsTransferSession,
   type ClientTransferIntent,
 } from './intent';
 import {
@@ -133,6 +135,7 @@ async function prepare(intent: ClientTransferIntent) {
         legacyState(before, intent.legacyPreferences),
       );
     }
+    rememberTransferSession(intent.id, intent.before!);
   } else {
     if (tab !== intent.tab) {
       intent = { ...intent, tab, current: clientNonce() };
@@ -243,8 +246,12 @@ async function recover() {
       receipt.clientState.ref,
       receipt.status === 'undone',
     );
-    applyClientState(stores(), incoming, true);
-    intent = { ...intent, tab: transferTab(), applied: intent.applied ?? clientNonce() };
+    applyClientState(
+      stores(),
+      receipt.status === 'undone' ? undoBrowserState(receipt, incoming) : incoming,
+      true,
+    );
+    intent = { ...intent, tab: transferTab(), applied: clientNonce() };
     saveClientIntent(intent);
   }
   const current = captureClientState(stores(), true);
@@ -260,6 +267,14 @@ async function recover() {
     throw new Error('The transfer still needs recovery. Keep this page open and retry.');
   bindClientLibrary(receipt.clientState.epoch);
   finish();
+}
+function undoBrowserState(receipt: ArchiveReceipt, state: ArchiveClientState) {
+  return receipt.clientState && ownsTransferSession(receipt.id, receipt.clientState.before)
+    ? state
+    : archiveClientState({
+        version: 1,
+        entries: state.entries.filter(([scope]) => scope === 'local'),
+      });
 }
 async function checkProfileEpoch(epoch: string) {
   // Cloudflare's public health check deliberately does not open a library.
@@ -397,7 +412,10 @@ export function undoInterruptedClientTransfer() {
       // before snapshot before submitting Undo's exact proof; views remain gated.
       applyClientState(
         stores(),
-        await readClientState(archiveClientStatePort, receipt.clientState.before, true),
+        undoBrowserState(
+          receipt,
+          await readClientState(archiveClientStatePort, receipt.clientState.before, true),
+        ),
         true,
       );
     }

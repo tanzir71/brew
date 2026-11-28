@@ -309,6 +309,19 @@ it('binds complete browser state in real D1, starts Undo only after acknowledgem
   expect(ack.clientState?.pending).toBe(false);
   expect(Date.parse(ack.expiresAt)).toBe(stamp + 30000);
   expect(await call('acknowledge', nonce, applied)).toEqual(ack);
+  const newerSession = await stageClientState(
+    clientPort,
+    id(),
+    {
+      version: 1,
+      entries: [
+        ...sourceState.entries,
+        ['session', 'brew:saved-search-undo', 'newer session edit'],
+      ],
+    },
+    true,
+  );
+  await expect(call('undo', nonce, newerSession)).rejects.toMatchObject({ status: 409 });
   await expect(call('undo', nonce, bad)).rejects.toMatchObject({ status: 409 });
   await call('cancel', nonce, bad);
   await call('cancel', nonce, bad);
@@ -328,6 +341,65 @@ it('binds complete browser state in real D1, starts Undo only after acknowledgem
   });
 }, 15000);
 
+it('native D1 acknowledges a portable Undo projection but rejects changed locals or a foreign session, including replay', async () => {
+  const sourceState = {
+    version: 1 as const,
+    entries: [['local', 'brew:theme', 'dark']] as ['local', string, string][],
+  };
+  const beforeState = {
+    version: 1 as const,
+    entries: [
+      ['local', 'brew:saved-searches', 'x'.repeat(32714)],
+      ['session', 'brew:saved-search-undo', 'private original'],
+    ] as ['local' | 'session', string, string][],
+  };
+  const incomingRef = await stageClientState(clientPort, id(), sourceState);
+  const beforeRef = await stageClientState(clientPort, id(), beforeState, true);
+  const nonce = id();
+  await call(
+    'stage',
+    nonce,
+    {
+      ...upload,
+      manifest: { ...upload.manifest, version: 2 },
+      clientProtocol: 1,
+      clientState: incomingRef,
+    },
+    incoming.rows,
+  );
+  await call('review', nonce);
+  await call('confirm', nonce, true, { before: beforeRef });
+  const portable = {
+    version: 1 as const,
+    entries: beforeState.entries.filter(([scope]) => scope === 'local'),
+  };
+  const proof = await stageClientState(clientPort, id(), portable, true);
+  await call('undo', nonce, proof);
+  const changed = await stageClientState(
+    clientPort,
+    id(),
+    { version: 1, entries: [['local', 'brew:saved-searches', 'y'.repeat(32714)]] },
+    true,
+  );
+  const foreign = await stageClientState(
+    clientPort,
+    id(),
+    {
+      version: 1,
+      entries: [...portable.entries, ['session', 'brew:saved-search-undo', 'foreign']],
+    },
+    true,
+  );
+  await expect(call('acknowledge', nonce, changed)).rejects.toMatchObject({ status: 409 });
+  await expect(call('acknowledge', nonce, foreign)).rejects.toMatchObject({ status: 409 });
+  const applied = await stageClientState(clientPort, id(), portable, true);
+  const completed = await call<ArchiveReceipt>('acknowledge', nonce, applied);
+  expect(completed.clientState?.pending).toBe(false);
+  const original = await stageClientState(clientPort, id(), beforeState, true);
+  expect(await call('acknowledge', nonce, original)).toEqual(completed);
+  await expect(call('acknowledge', nonce, foreign)).rejects.toMatchObject({ status: 409 });
+  expect(await readClientState(clientPort, beforeRef, true)).toEqual(beforeState);
+});
 it('cancels a pending Undo proof atomically and acknowledges client data without replacing a newer D1 write', async () => {
   const state = {
     version: 1 as const,

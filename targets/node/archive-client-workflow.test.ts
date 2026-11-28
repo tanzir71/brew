@@ -204,6 +204,18 @@ it('the actual Node API binds complete browser data, reopens pending recovery, s
     expect(
       await f.request(`/api/archive/${review.id}/acknowledge`, 'POST', { applied: equivalent }),
     ).toEqual(acknowledged);
+    const newerSession = await stageClientState(
+      f.client,
+      key(),
+      {
+        version: 1,
+        entries: [...incoming.entries, ['session', 'brew:saved-search-undo', 'newer session edit']],
+      },
+      true,
+    );
+    await expect(
+      f.request(`/api/archive/${review.id}/undo`, 'POST', { currentClientState: newerSession }),
+    ).rejects.toMatchObject({ status: 409 });
     await expect(
       f.request(`/api/archive/${review.id}/undo`, 'POST', { currentClientState: bad }),
     ).rejects.toMatchObject({ status: 409 });
@@ -344,6 +356,55 @@ it('retires obsolete Undo proofs across another import without touching either l
       f.request(`/api/archive/${first.id}?currentClientState=${applied}`, 'DELETE'),
     ).rejects.toMatchObject({ status: 409 });
     expect((await f.request<{ title: string }>('/api/articles/42')).title).toBe('Incoming story');
+  } finally {
+    await f.close();
+  }
+});
+it('acknowledges only exact full or local-only Undo snapshots across reopen and scope-equivalent retries', async () => {
+  const f = await fixture();
+  try {
+    const review = await f.review();
+    const beforeRef = await stageClientState(f.client, key(), before, true);
+    await f.request(`/api/archive/${review.id}/confirm`, 'POST', {
+      confirm: true,
+      client: { before: beforeRef },
+    });
+    const portableBefore = {
+      version: 1 as const,
+      entries: before.entries.filter(([scope]) => scope === 'local'),
+    };
+    const pendingProof = await stageClientState(f.client, key(), portableBefore, true);
+    // A different tab can safely recover pending Undo without borrowing the original session value.
+    await f.request(`/api/archive/${review.id}/undo`, 'POST', { currentClientState: pendingProof });
+    const restored = await stageClientState(f.client, key(), portableBefore, true);
+    const wrong = await stageClientState(
+      f.client,
+      key(),
+      {
+        version: 1,
+        entries: [...portableBefore.entries, ['session', 'brew:saved-search-undo', 'foreign']],
+      },
+      true,
+    );
+    await expect(
+      f.request(`/api/archive/${review.id}/acknowledge`, 'POST', { applied: wrong }),
+    ).rejects.toMatchObject({ status: 409 });
+    const completed = await f.request<ArchiveReceipt>(
+      `/api/archive/${review.id}/acknowledge`,
+      'POST',
+      { applied: restored },
+    );
+    expect(completed.clientState?.pending).toBe(false);
+    await f.reopen();
+    const original = await stageClientState(f.client, key(), before, true);
+    expect(
+      await f.request(`/api/archive/${review.id}/acknowledge`, 'POST', { applied: original }),
+    ).toEqual(completed);
+    expect(await readClientState(f.client, beforeRef, true)).toEqual(before);
+    expect((await f.request<{ title: string }>('/api/articles/42')).title).toBe('Previous story');
+    await expect(
+      f.request(`/api/archive/${review.id}/acknowledge`, 'POST', { applied: wrong }),
+    ).rejects.toMatchObject({ status: 409 });
   } finally {
     await f.close();
   }

@@ -2,6 +2,7 @@ export const clientTransferKey = 'brew:client-transfer';
 export const clientTransferLock = 'brew:client-transfer';
 const generationKey = 'brew:client-transfer-generation';
 const tabKey = 'brew:client-transfer-tab';
+const sessionOwnerKey = 'brew:client-transfer-session';
 export interface ClientTransferIntent {
   version: 1;
   base: '/api/archive' | '/api/archive/staged';
@@ -18,6 +19,17 @@ export interface ClientTransferIntent {
 }
 const validId = (value: unknown) => typeof value === 'string' && /^[a-f0-9]{32}$/.test(value);
 export const clientNonce = () => crypto.randomUUID().replaceAll('-', '');
+/** Runtime ownership stays in this tab; it is never captured or exported as library data. */
+export function rememberTransferSession(id: string, before: string) {
+  if (!validId(id) || !validId(before)) throw new Error('Invalid browser recovery identity.');
+  const value = JSON.stringify([id, before]);
+  sessionStorage.setItem(sessionOwnerKey, value);
+  if (sessionStorage.getItem(sessionOwnerKey) !== value)
+    throw new Error('This tab’s recovery identity could not be saved. Retry before importing.');
+}
+export function ownsTransferSession(id: string, before: string) {
+  return sessionStorage.getItem(sessionOwnerKey) === JSON.stringify([id, before]);
+}
 export function transferTab() {
   let tab = sessionStorage.getItem(tabKey);
   if (!validId(tab)) {

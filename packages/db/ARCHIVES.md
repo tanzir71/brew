@@ -254,3 +254,27 @@ receipt. Its idempotent confirmation does not write imported SQL again. Apply an
 acknowledge browser data while preserving the newer SQL. A cancelled review whose
 status returns 404 can still retry its idempotent DELETE after a lost response;
 the cancelled parent nonce prevents its old confirmation from reviving.
+
+### Session ownership during Undo
+
+Before confirmation, the applying tab persists and verifies a session-only runtime
+association between the import ID and its exact before-state reference. This
+association is excluded from capture and portable exports. Only that tab restores
+the session entry during Undo. Other tabs/profiles apply the exact local projection
+of the before image and clear session Undo. A missing association defaults to local
+values only; it never infers ownership from shared localStorage or server data.
+When another tab resumes application it uses a new acknowledgement nonce, so a
+previous partial full-state proof cannot be mixed with a portable proof.
+
+Canonical state admission orders all local entries before the single supported
+session entry. The shared SQLite/WASM/D1 comparison accepts an exact full image or
+its exact local projection for an Undo acknowledgement, including idempotent
+scope-equivalent acknowledgements after another tab finishes. It checks entry
+counts, completed stream scopes, complete piece counts and every prefix byte via
+indexed BLOB substrings, including an empty local image and split closing bytes.
+It never assembles the whole snapshot in a Worker. A different local value, omitted
+local key or foreign session entry is rejected. The same projection is allowed for
+the before proof during pre-acknowledgement Undo recovery. Ordinary Undo after
+acknowledgement keeps its existing exact comparison with the applied snapshot, so
+newer local or session edits still prevent replacement. Linked full recovery copies
+remain unchanged and retained.

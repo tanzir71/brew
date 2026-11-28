@@ -339,7 +339,7 @@ export class ArchiveJournal {
           expected
             ? !sameClientState(this.sql, currentClientState, expected)
             : ![payload.client.before, payload.client.incoming].some(
-                (ref) => ref && sameClientState(this.sql, currentClientState, ref),
+                (ref) => ref && sameClientState(this.sql, currentClientState, ref, true),
               )
         )
           throw new ArchiveError(
@@ -398,7 +398,12 @@ export class ArchiveJournal {
       if (payload.client.acknowledged) {
         if (
           payload.client.acknowledged !== applied &&
-          !sameClientState(this.sql, applied, payload.client.acknowledged)
+          !sameClientState(this.sql, applied, payload.client.acknowledged) &&
+          !(
+            job.state === 'undone' &&
+            payload.client.before &&
+            sameClientState(this.sql, applied, payload.client.before, true)
+          )
         )
           throw new ArchiveError(
             409,
@@ -411,7 +416,7 @@ export class ArchiveJournal {
         expires = stamp + (job.state === 'complete' ? 30000 : 0);
       bindClientState(this.sql, applied, true, job.epoch, stamp, stamp + recoveryWindow * 2);
       const expected = job.state === 'undone' ? payload.client.before : payload.client.incoming;
-      if (!expected || !sameClientState(this.sql, applied, expected))
+      if (!expected || !sameClientState(this.sql, applied, expected, job.state === 'undone'))
         throw new ArchiveError(
           409,
           'The applied browser data does not match this transfer. Keep recovery open and retry.',

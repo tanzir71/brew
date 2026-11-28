@@ -66,6 +66,12 @@ applying tab's session Undo for recovery. Importing a legacy version-one file
 applies its supported preferences and clears library-bound saved searches,
 densities and last Brew; Undo restores their exact previous values.
 
+Only the tab that captured the original recovery snapshot restores its session
+Undo. Undo from another tab or browser profile restores the previous local
+settings and clears session Undo. It never copies the original tab's session
+data. Newer browser settings or session edits still prevent ordinary Undo from
+overwriting them.
+
 A different browser profile without the saved transfer intent waits for recovery
 in the original browser. It keeps its local data; it does not automatically adopt
 another profile's preference snapshot. Once recovery completes, that profile

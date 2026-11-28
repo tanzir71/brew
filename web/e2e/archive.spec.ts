@@ -382,13 +382,11 @@ test('a lost review-cancellation response can be retried without reviving its ol
   try {
     await page.goto(f.origin + '/settings/runs');
     await page.getByRole('button', { name: 'Import', exact: true }).click();
-    await page
-      .getByLabel('Brew archive', { exact: true })
-      .setInputFiles({
-        name: 'cancel.brew',
-        mimeType: 'application/vnd.brew+zip',
-        buffer: f.bytes,
-      });
+    await page.getByLabel('Brew archive', { exact: true }).setInputFiles({
+      name: 'cancel.brew',
+      mimeType: 'application/vnd.brew+zip',
+      buffer: f.bytes,
+    });
     await expect(page.getByRole('table', { name: 'Library replacement review' })).toBeVisible();
     expect(
       (await page.request.patch(f.origin + '/api/articles/42', { data: { read: true } })).status(),
@@ -631,6 +629,106 @@ for (const choice of ['imported', 'preferences'] as const)
       expect(await response.json()).toMatchObject({ title: 'Imported story' });
     } finally {
       await profile.close();
+      await f.close();
+    }
+  });
+for (const destination of ['profile', 'tab'] as const)
+  test(`ordinary Undo in another ${destination} never applies the original tab's session, including failed application and reload`, async ({
+    page,
+  }) => {
+    const incoming: ArchiveClientState = {
+      version: 1,
+      entries: [
+        ['local', 'brew:theme', 'dark'],
+        ['local', 'brew:saved-searches', '[{"id":"incoming","name":"Imported","query":"feed:1"}]'],
+      ],
+    };
+    const ownerSession = '{"private":"original tab only","expiresAt":9999999999999}';
+    const originalSearches = '[{"id":"before","name":"Before","query":"title:previous"}]';
+    const f = await instance(incoming);
+    const context =
+      destination === 'profile' ? await page.context().browser()!.newContext() : page.context();
+    const other = await context.newPage();
+    try {
+      await other.addInitScript((ownerSession) => {
+        const write = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (key, value) {
+          if (this === sessionStorage && key === 'brew:saved-search-undo' && value === ownerSession)
+            write.call(sessionStorage, 'foreign-session-copy', 'yes');
+          if (
+            this === localStorage &&
+            key === 'brew:theme' &&
+            value === 'light' &&
+            sessionStorage.getItem('undo-apply-fault') === 'yes'
+          ) {
+            write.call(sessionStorage, 'undo-apply-fault', 'consumed');
+            throw new DOMException('Injected Undo application fault', 'QuotaExceededError');
+          }
+          return write.call(this, key, value);
+        };
+      }, ownerSession);
+      await other.goto(f.origin + '/settings/runs');
+      await expect(other.getByRole('button', { name: 'Import', exact: true })).toBeEnabled();
+      await page.goto(f.origin + '/settings/runs');
+      await page.evaluate(
+        ({ ownerSession, originalSearches }) => {
+          localStorage.setItem('brew:theme', 'light');
+          localStorage.setItem('brew:saved-searches', originalSearches);
+          sessionStorage.setItem('brew:saved-search-undo', ownerSession);
+        },
+        { ownerSession, originalSearches },
+      );
+      await page.getByRole('button', { name: 'Import', exact: true }).click();
+      await page
+        .getByLabel('Brew archive', { exact: true })
+        .setInputFiles({
+          name: 'session.brew',
+          mimeType: 'application/vnd.brew+zip',
+          buffer: f.bytes,
+        });
+      await expect(page.getByRole('table', { name: 'Library replacement review' })).toBeVisible();
+      await page.getByRole('button', { name: 'Replace my library', exact: true }).click();
+      await expect(page.getByRole('button', { name: 'Undo import', exact: true })).toBeEnabled();
+      await other.reload();
+      if (destination === 'profile') {
+        await expect(
+          other.getByRole('heading', { name: 'This library has changed', exact: true }),
+        ).toBeVisible();
+        await other.getByRole('button', { name: 'Use imported browser data', exact: true }).click();
+      }
+      await expect(other.getByRole('button', { name: 'Undo import', exact: true })).toBeEnabled();
+      expect(
+        await other.evaluate(() => sessionStorage.getItem('brew:saved-search-undo')),
+      ).toBeNull();
+      await other.evaluate(() => sessionStorage.setItem('undo-apply-fault', 'yes'));
+      await other.getByRole('button', { name: 'Undo import', exact: true }).click();
+      await expect(other.getByRole('alert')).toContainText('previous browser data was restored');
+      expect(await other.evaluate(() => sessionStorage.getItem('foreign-session-copy'))).toBeNull();
+      await other.reload();
+      await expect(
+        other.getByRole('region', { name: 'Library transfer result', exact: true }),
+      ).toContainText('Library import undone.');
+      expect(
+        await other.evaluate(() => ({
+          searches: localStorage.getItem('brew:saved-searches'),
+          theme: localStorage.getItem('brew:theme'),
+          session: sessionStorage.getItem('brew:saved-search-undo'),
+          copied: sessionStorage.getItem('foreign-session-copy'),
+          intent: localStorage.getItem('brew:client-transfer'),
+        })),
+      ).toEqual({
+        searches: originalSearches,
+        theme: 'light',
+        session: null,
+        copied: null,
+        intent: null,
+      });
+      expect(await (await page.request.get(f.origin + '/api/articles/42')).json()).toMatchObject({
+        title: 'Previous story',
+      });
+    } finally {
+      if (destination === 'profile') await context.close();
+      else await other.close();
       await f.close();
     }
   });

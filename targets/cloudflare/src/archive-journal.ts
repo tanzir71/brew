@@ -21,6 +21,7 @@ import {
   clientStateReference,
   clientStateBindingStatements,
   sameClientStateSql,
+  sameUndoClientStateSql,
   cancelClientUndoStatements,
   type ArchiveClientBinding,
 } from '../../../packages/db/src/archive-client-binding.js';
@@ -680,7 +681,7 @@ export class CloudflareArchiveJournal {
         else
           statements.push(
             this.guard(
-              `(${sameClientStateSql}) OR (${sameClientStateSql})`,
+              `(${sameUndoClientStateSql}) OR (${sameUndoClientStateSql})`,
               [
                 currentClientState,
                 clientStateReference(payload.client.before),
@@ -774,7 +775,17 @@ export class CloudflareArchiveJournal {
             applied,
             payload.client.acknowledged,
           ])
-        )?.same
+        )?.same &&
+        !(
+          job.state === 'undone' &&
+          payload.client.before &&
+          (
+            await this.storage.first<{ same: number }>(
+              `SELECT (${sameUndoClientStateSql}) AS same`,
+              [applied, payload.client.before],
+            )
+          )?.same
+        )
       )
         throw new ArchiveError(
           409,
@@ -795,7 +806,11 @@ export class CloudflareArchiveJournal {
           [id, job.state, epoch, job.manifest_json],
         ),
         ...this.bindClient(applied, true, epoch, stamp + 86400000 * 2),
-        this.guard(sameClientStateSql, [applied, expected], 'brew_client_state_changed'),
+        this.guard(
+          job.state === 'undone' ? sameUndoClientStateSql : sameClientStateSql,
+          [applied, expected],
+          'brew_client_state_changed',
+        ),
         ...this.retainClient(payload.client, stamp + 86400000 * 2),
         this.storage.statement('UPDATE __brew_archive_jobs SET manifest_json=? WHERE id=?', [
           JSON.stringify(payload),

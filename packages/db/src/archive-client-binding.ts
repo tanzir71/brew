@@ -1,6 +1,7 @@
 import { ArchiveError } from '../../core/src/archive.js';
 import type { ArchiveSql } from './archive-sql.js';
 import type { ClientStateStatement } from './archive-client-state.js';
+import { archiveCellBytes } from '../../core/src/archive-transfer.js';
 
 export interface ArchiveClientBinding {
   protocol: 1;
@@ -75,13 +76,22 @@ export function assertClientStateScope(
   }
 }
 /** Exact bounded-key lookup per piece; no re-encoding, hashes or full-state Worker allocation. */
-export const sameClientStateSql = `EXISTS(SELECT 1 FROM (SELECT ? AS left_id,? AS right_id) ids CROSS JOIN __brew_archive_jobs a CROSS JOIN __brew_archive_jobs b WHERE a.id=ids.left_id AND b.id=ids.right_id AND a.state='ready' AND b.state='ready' AND json_extract(a.manifest_json,'$.format')='brew-client-state' AND json_extract(b.manifest_json,'$.format')='brew-client-state' AND json_extract(a.manifest_json,'$.bytes')=json_extract(b.manifest_json,'$.bytes') AND json_extract(a.manifest_json,'$.entries')=json_extract(b.manifest_json,'$.entries') AND NOT EXISTS(SELECT 1 FROM __brew_archive_cells x WHERE x.job_id=ids.left_id AND NOT EXISTS(SELECT 1 FROM __brew_archive_cells y WHERE y.job_id=ids.right_id AND y.table_name=x.table_name AND y.position=x.position AND y.column_position=x.column_position AND y.part=x.part AND y.data=x.data)) AND (SELECT count(*) FROM __brew_archive_cells WHERE job_id=ids.left_id)=(SELECT count(*) FROM __brew_archive_cells WHERE job_id=ids.right_id))`;
-export function sameClientState(sql: ArchiveSql, a: string, b: string) {
+const stateComparison = (condition: string) =>
+  `EXISTS(SELECT 1 FROM (SELECT ? AS left_id,? AS right_id) ids CROSS JOIN __brew_archive_jobs a CROSS JOIN __brew_archive_jobs b WHERE a.id=ids.left_id AND b.id=ids.right_id AND a.state='ready' AND b.state='ready' AND json_extract(a.manifest_json,'$.format')='brew-client-state' AND json_extract(b.manifest_json,'$.format')='brew-client-state' AND (${condition}))`;
+const sameBytes = `json_extract(a.manifest_json,'$.bytes')=json_extract(b.manifest_json,'$.bytes') AND json_extract(a.manifest_json,'$.entries')=json_extract(b.manifest_json,'$.entries') AND NOT EXISTS(SELECT 1 FROM __brew_archive_cells x WHERE x.job_id=ids.left_id AND NOT EXISTS(SELECT 1 FROM __brew_archive_cells y WHERE y.job_id=ids.right_id AND y.table_name=x.table_name AND y.position=x.position AND y.column_position=x.column_position AND y.part=x.part AND y.data=x.data)) AND (SELECT count(*) FROM __brew_archive_cells WHERE job_id=ids.left_id)=(SELECT count(*) FROM __brew_archive_cells WHERE job_id=ids.right_id)`;
+export const sameClientStateSql = stateComparison(sameBytes);
+// Canonical admission sorts all local entries before the single permitted session entry.
+// Omitting that final entry leaves exactly the candidate's bytes except its closing ]}.
+// Compare that prefix through indexed bounded BLOB pieces, including split suffixes.
+const portableBytes = `json_extract(a.manifest_json,'$.recovery')=1 AND json_extract(b.manifest_json,'$.recovery')=1 AND coalesce(json_extract(a.manifest_json,'$.stream.previous'),'')!='session:brew:saved-search-undo' AND json_extract(b.manifest_json,'$.stream.previous')='session:brew:saved-search-undo' AND json_extract(a.manifest_json,'$.entries')+1=json_extract(b.manifest_json,'$.entries') AND json_extract(a.manifest_json,'$.bytes')<json_extract(b.manifest_json,'$.bytes') AND (SELECT count(*) FROM __brew_archive_cells WHERE job_id=ids.left_id)=(json_extract(a.manifest_json,'$.bytes')+${archiveCellBytes - 1})/${archiveCellBytes} AND (SELECT count(*) FROM __brew_archive_cells WHERE job_id=ids.right_id)=(json_extract(b.manifest_json,'$.bytes')+${archiveCellBytes - 1})/${archiveCellBytes} AND NOT EXISTS(SELECT 1 FROM __brew_archive_cells x WHERE x.job_id=ids.left_id AND x.part*${archiveCellBytes}<json_extract(a.manifest_json,'$.bytes')-2 AND NOT EXISTS(SELECT 1 FROM __brew_archive_cells y WHERE y.job_id=ids.right_id AND y.table_name=x.table_name AND y.position=x.position AND y.column_position=x.column_position AND y.part=x.part AND substr(y.data,1,min(length(x.data),json_extract(a.manifest_json,'$.bytes')-2-x.part*${archiveCellBytes}))=substr(x.data,1,min(length(x.data),json_extract(a.manifest_json,'$.bytes')-2-x.part*${archiveCellBytes}))))`;
+/** Undo may restore exact local strings without copying another tab's session Undo. */
+export const sameUndoClientStateSql = stateComparison(`(${sameBytes}) OR (${portableBytes})`);
+export function sameClientState(sql: ArchiveSql, a: string, b: string, allowPortable = false) {
   return (
-    sql.all<{ same: number }>(`SELECT (${sameClientStateSql}) AS same`, [
-      clientStateReference(a),
-      clientStateReference(b),
-    ])[0]?.same === 1
+    sql.all<{ same: number }>(
+      `SELECT (${allowPortable ? sameUndoClientStateSql : sameClientStateSql}) AS same`,
+      [clientStateReference(a), clientStateReference(b)],
+    )[0]?.same === 1
   );
 }
 /** Invalidate an uncommitted Undo proof so an already-sent request cannot restore later. */
