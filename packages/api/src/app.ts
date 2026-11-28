@@ -1,5 +1,5 @@
 import type { Hono, NotFoundHandler } from 'hono';
-import { json } from './http.js';
+import { registerLibraryEpoch } from './library-epoch.js';
 import type { ApiServices } from './ports.js';
 import { createApiBase } from './api-base.js';
 export { securityHeaders } from './api-base.js';
@@ -43,25 +43,7 @@ export function createApi(
   } = {},
 ): Hono {
   const app = createApiBase(options.notFound);
-  if (options.libraryEpoch)
-    app.use('/api/*', async (c, next) => {
-      c.header('X-Brew-Library-Epoch', options.libraryEpoch!);
-      const independent =
-        c.req.path.startsWith('/api/archive/') ||
-        c.req.path.startsWith('/api/greader/') ||
-        /^\/api\/fever(?:\/|$)/.test(c.req.path) ||
-        c.req.path.startsWith('/api/inbound/');
-      const expected = c.req.header('x-brew-library-epoch');
-      const browserWrite =
-        !['GET', 'HEAD'].includes(c.req.method) && c.req.header('sec-fetch-site') === 'same-origin';
-      if (
-        !independent &&
-        ((expected && expected !== options.libraryEpoch) ||
-          (options.requireLibraryEpoch && browserWrite && !expected))
-      )
-        return json(c, { error: 'The library was replaced. Reload Brew before continuing.' }, 409);
-      await next();
-    });
+  registerLibraryEpoch(app, options);
   registerAgentAccessRoutes(app, services);
   registerWebMcpRoutes(app, services);
   registerInstanceGuide(app, services, Boolean(options.mcp));

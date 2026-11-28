@@ -12,8 +12,26 @@ export async function browserStartStatus(api: BrowserApi): Promise<BrowserStart>
   const row = await api.storage.first<{ value: string }>('SELECT value FROM settings WHERE key=?', [
     key,
   ]);
-  if (!row) return { ready: false };
-  const saved = JSON.parse(row.value) as BrowserStart;
+  const imported = await api.storage.first(
+    "SELECT 1 WHERE EXISTS(SELECT 1 FROM __brew_archive_check WHERE id=1) OR EXISTS(SELECT 1 FROM __brew_archive_jobs WHERE kind='import' AND state='complete' AND epoch=(SELECT epoch FROM __brew_library_identity WHERE id=1))",
+  );
+  if (!row && !imported) return { ready: false };
+  let saved: BrowserStart = { ready: Boolean(imported) };
+  if (row) {
+    try {
+      const value = JSON.parse(row.value);
+      if (value && typeof value.ready === 'boolean')
+        saved = {
+          ready: value.ready,
+          ...(Number.isSafeInteger(value.configId) && value.configId > 0
+            ? { configId: value.configId }
+            : {}),
+        };
+    } catch {
+      /* A transferred host's setup marker does not make its library unreadable. */
+    }
+  }
+  if (imported) saved.ready = true;
   if (!saved.ready) return saved;
   const current = await api.storage.first<{ configId: number; issueId: number | null }>(
     'SELECT c.id AS configId,(SELECT id FROM brews WHERE brew_config_id=c.id ORDER BY generated_at DESC,id DESC LIMIT 1) AS issueId FROM brew_configs c ORDER BY c.id=? DESC,c.id LIMIT 1',

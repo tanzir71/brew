@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { libraryEpochRequired } from '../../packages/db/src/library-fence.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -154,8 +155,11 @@ it('refuses conflicting or expired Undo while retaining a downloadable exact pre
     expect(f.journal().status(review.id)?.canUndo).toBe(false);
     expect(f.journal().previous(review.id)).toEqual(before);
     f.advance(86_400_001);
+    // Also cover upgrading a receipt from before the permanent guard existed.
+    f.db.sqlite.exec('DELETE FROM __brew_archive_check');
     f.journal().cleanup();
     expect(() => f.journal().previous(review.id)).toThrow(/no longer available/);
+    expect(libraryEpochRequired(nativeArchiveSql(f.db.sqlite))).toBe(true);
   } finally {
     f.close();
   }

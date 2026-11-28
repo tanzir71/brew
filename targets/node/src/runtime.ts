@@ -18,7 +18,7 @@ import { ImapPoller, type ImapClientFactory } from './services/imap-poller.js';
 import type { NodeInboundConfig } from './inbound-config.js';
 import type { NewsletterIngestResult } from '../../../packages/core/src/types/newsletters.js';
 import { activateInboundAddress } from './ports/inbound-address.js';
-import { libraryEpoch } from '../../../packages/db/src/library-fence.js';
+import { libraryEpoch, libraryEpochRequired } from '../../../packages/db/src/library-fence.js';
 import { nativeArchiveSql } from './ports/archive.js';
 
 export interface NodeRuntimeOptions {
@@ -112,13 +112,7 @@ export function createNodeRuntime(database: BrewDatabase, options: NodeRuntimeOp
   const api = createApi(services, {
     mcp,
     libraryEpoch: libraryEpoch(nativeArchiveSql(database.sqlite)),
-    requireLibraryEpoch: Boolean(
-      database.sqlite
-        .prepare(
-          "SELECT 1 FROM __brew_archive_jobs WHERE kind='import' AND state IN ('complete','undone') AND epoch=(SELECT epoch FROM __brew_library_identity WHERE id=1) LIMIT 1",
-        )
-        .get(),
-    ),
+    requireLibraryEpoch: libraryEpochRequired(nativeArchiveSql(database.sqlite)),
     notFound: options.serveWeb
       ? undefined
       : (c) =>

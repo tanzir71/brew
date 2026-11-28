@@ -136,9 +136,7 @@ export function useArchiveTransfer(capabilities?: Capabilities) {
     setBusy('');
     setError('');
     if (value.restartRequired) {
-      setError(
-        'The library changed, but Brew could not reopen it. Use Undo or restart your server.',
-      );
+      setError('The library changed, but Brew could not reopen it. Use Undo or reopen Brew.');
       setOpen(true);
       return;
     }

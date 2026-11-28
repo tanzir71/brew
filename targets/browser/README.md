@@ -2,7 +2,7 @@
 
 Open [Brew in this browser](https://tanzir71.github.io/brew/browser/) and choose **Start here** to create a real private library with three sample feeds and a 13-story Morning issue. The same React interface, Hono routes and domain services run against local SQLite. The public [demo](https://tanzir71.github.io/brew/demo/) remains a separate sample transport.
 
-Add your own subscriptions after connecting an owner-managed relay in Settings → Where Brew runs → Feeds and full text → Set up. Relay settings never return the saved token. Browser mode catches up on open and checks due feeds while the page stays open; it cannot send email or expose a remote MCP/Reader server. A private email-to-feed URL can be subscribed through the relay. Portable `.brew` export/import is the next unfinished feature; do not treat the raw SQLite export primitive as a portable archive.
+Add your own subscriptions after connecting an owner-managed relay in Settings → Where Brew runs → Feeds and full text → Set up. Relay settings never return the saved token. Browser mode catches up on open and checks due feeds while the page stays open; it cannot send email or expose a remote MCP/Reader server. A private email-to-feed URL can be subscribed through the relay. Export or import a private `.brew` file in Settings → Where Brew runs. Imports require review and confirmation, with durable Undo and a previous-library download; see the [transfer guide](../../docs/library-transfer.md). Cloudflare transfer and the remaining client-state portability audit are still in development.
 
 `npm run browser:dev` starts the browser app locally. `npm run build:browser-app` emits the deployable app to `docs/browser/`; `npm run website:build` includes it. Serve that folder over HTTPS or localhost. A service worker forwards this tab's HTTP, private images and preview requests to the live library; it stores no library data, caches no private responses and performs no background fetching. Hash URLs keep navigation within a project-hosted path. One live tab owns each library, and another tab reports that it is already open. Reloading or reopening preserves committed data.
 
@@ -34,15 +34,19 @@ Backend selection is saved with the library. A previously selected OPFS backend 
 
 One Web Lock protects each named library for its worker's lifetime. A second tab gets a recoverable error rather than competing for OPFS handles or overwriting an IndexedDB snapshot. Closing the worker or leaving the page releases the lock; committed data survives reopening. Use an HTTPS origin or localhost and a browser with Web Locks. Browser clearing/eviction of origin storage remains subject to the browser's policies.
 
-`exportBytes()` returns a consistent SQLite image suitable for native SQLite; it is the storage primitive for the later portable archive, without that archive's manifest or import workflow.
+`exportBytes()` returns a consistent SQLite image suitable for native SQLite; it is a storage primitive without the full archive's manifest or import workflow.
 
-Portable archive primitives are in development. `archiveRows()` captures a coherent
+`archiveRows()` captures a coherent
 library snapshot; `createBrowserArchive()` and `inspectBrowserArchive()` construct
 and validate the `.brew` file in an isolated memory-only worker. The private
 `replaceArchive()` operation requires quiescing the owning services first and
 closing/reopening storage afterwards. It waits for persistence and rejects old
-service scopes after success. Browser product controls remain disabled until confirmation,
-durable Undo, content admission and all-target transfer are complete. See the
+service scopes after success. The actual product handles transfer HTTP outside the
+retiring library worker graph, reuses the shared confirmation journal, and retains
+the storage worker's lifetime Web Lock while reopening services. Retired database
+wrappers remain closed. The same shared UI offers confirmation, Cancel, lost-response
+recovery, thirty-second Undo after reload and an exact previous-library download.
+Scheduled work and lease recovery pause through the Undo window. See the
 [format and adapter contract](../../packages/db/ARCHIVES.md). The additional
 `npm run browser:archive:verify` check restores a real browser export into Node,
 exports it back, replaces persistent browser storage, and checks exact rows and

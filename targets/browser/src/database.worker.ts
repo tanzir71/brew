@@ -111,6 +111,7 @@ async function open(options: OpenOptions) {
       persistence,
       sqliteVersion: sqlite3.version.libVersion,
       migrations: migrations.length,
+      ...engine.archiveScope(),
     };
   } catch (error) {
     await close();
@@ -137,6 +138,10 @@ async function operate(operation: Operation): Promise<unknown> {
       return engine.archiveRows();
     case 'archive-replace':
       return engine.replaceArchive(operation.rows);
+    case 'archive-journal':
+      return engine.archiveOperation(operation.operation);
+    case 'archive-renew':
+      return engine.archiveScope(true);
   }
 }
 

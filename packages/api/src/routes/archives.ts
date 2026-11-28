@@ -35,7 +35,7 @@ async function guarded(c: Context, work: () => Response | Promise<Response>) {
       c,
       {
         error:
-          'Could not complete this library transfer. The saved library and any previous-library backup have been kept.',
+          'Could not confirm the transfer result. Check the result before trying again; any saved previous-library backup remains available.',
       },
       500,
     );

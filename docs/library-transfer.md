@@ -1,6 +1,6 @@
 # Move a private library
 
-On Node, open **Settings → Where Brew runs**. **Export .brew file** downloads
+In browser or Node mode, open **Settings → Where Brew runs**. **Export .brew file** downloads
 the SQLite library and a versioned manifest together. The file includes feeds,
 private letters and originals, rules, Brews, saved issues, read/star state,
 settings and stored credentials. Supported browser preferences travel with it
@@ -16,12 +16,14 @@ is available for thirty seconds while the library remains unchanged, including
 after reloading the page or restarting Node. Scheduled processing pauses during
 this window. A newer change prevents Undo from overwriting it. **Download
 previous library** keeps an exact recovery copy available for a day. Recovery
-records and snapshots expire locally and are excluded from later exports.
+records and snapshots expire locally and are excluded from later exports. A small
+local namespace guard remains so an old tab cannot reuse imported article IDs
+after recovery records expire.
 
-The browser and Cloudflare products still show transfer controls as unavailable
-while their adapters are being completed. The common archive format and the
-actual browser-storage ↔ Node round trip are implemented; this is not yet a
-claim that every target has a complete transfer workflow. OPML moves RSS
+Cloudflare still shows transfer controls as unavailable while its adapter is
+being completed. The actual browser workflow works in Chromium and Firefox
+with both OPFS and IndexedDB, including a browser-storage ↔ Node round trip;
+this does not yet mean every target has a complete transfer workflow. OPML moves RSS
 subscriptions and folders, rather than the entire private library.
 
 Connections configured outside SQLite stay with their host. For example, SMTP,

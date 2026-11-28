@@ -94,6 +94,7 @@ export class BrowserFetching {
   };
   private controller = new AbortController();
   private stopped = false;
+  private recovered = false;
   private config: RelayConfig | null = null;
   constructor(
     private storage: BrowserSqlStorage,
@@ -101,8 +102,6 @@ export class BrowserFetching {
     private sampleBase?: string,
   ) {}
   async initialize() {
-    // The database's lifetime Web Lock proves no other runtime still owns these leases.
-    await this.storage.run('UPDATE ingest_jobs SET runner=NULL,expires_at=0');
     const row = await this.storage.first<{ value: string }>(
       'SELECT value FROM settings WHERE key=?',
       [configKey],
@@ -184,6 +183,12 @@ export class BrowserFetching {
   }
   private async refreshNow(feedId?: number): Promise<FetchCycle> {
     if (this.stopped) return { state: 'stopped', results: [], pending: 0 };
+    if (!this.recovered) {
+      // The lifetime Web Lock excludes other owners. Defer writes until work resumes,
+      // preserving the exact imported image during its durable Undo window.
+      await this.storage.run('UPDATE ingest_jobs SET runner=NULL,expires_at=0');
+      this.recovered = true;
+    }
     this.controller = new AbortController();
     const signal = this.controller.signal;
     const clock = { now: () => new Date(), monotonic: () => performance.now() };

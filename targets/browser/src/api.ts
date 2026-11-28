@@ -1,5 +1,9 @@
 import type { ApiServices } from '../../../packages/api/src/ports.js';
 import { createApiBase } from '../../../packages/api/src/api-base.js';
+import { registerLibraryEpoch } from '../../../packages/api/src/library-epoch.js';
+import { registerArchiveRoutes } from '../../../packages/api/src/routes/archives.js';
+import { browserArchiveMaxUploadBytes } from './archive-policy.js';
+import { localHttpRequest } from './http-request.js';
 import { registerFeedRoutes } from '../../../packages/api/src/routes/feeds.js';
 import { registerSourceRoutes } from '../../../packages/api/src/routes/sources.js';
 import { registerArticleRoutes } from '../../../packages/api/src/routes/articles.js';
@@ -50,6 +54,8 @@ export interface BrowserApiOptions {
   assetBase: string;
   timezone: string;
   webmcp: boolean;
+  libraryEpoch?: string;
+  requireLibraryEpoch?: boolean;
 }
 export interface BrowserHttpRequest {
   url: string;
@@ -104,6 +110,11 @@ export class BrowserApi {
         publicCopy: false,
         outputs: { twins: true, feed: false, webhook: true },
         actions: { undo: true },
+        libraryTransfer: {
+          export: true,
+          import: true,
+          maxUploadBytes: browserArchiveMaxUploadBytes,
+        },
       }),
       outputBaseUrl: options.origin,
       fetcher,
@@ -137,6 +148,7 @@ export class BrowserApi {
       poller: { pollFeedById: async (id) => (await fetching.refresh(id)).results[0] ?? null },
     };
     const app = (this.app = createApiBase());
+    registerLibraryEpoch(app, options);
     registerFeedRoutes(app, this.services);
     registerSourceRoutes(app, this.services);
     registerArticleRoutes(app, this.services);
@@ -156,6 +168,8 @@ export class BrowserApi {
     registerAgentAccessRoutes(app, this.services);
     registerReaderAccess(app, this.services);
     registerInstanceGuide(app, this.services, false);
+    // The owning page handles these paths outside this retiring service graph.
+    registerArchiveRoutes(app, this.services);
     registerOpenApi(app);
     registerMediaRoutes(app, this.services);
     app.get('/api/capabilities', async (c) => c.json(await this.services.capabilities()));
@@ -198,11 +212,14 @@ export class BrowserApi {
     const url = new URL(input.url, this.options.origin);
     if (url.origin !== this.options.origin) throw new Error('Use the local library API.');
     const response = await this.app.fetch(
-      new Request(url, {
-        method: input.method,
-        headers: input.headers,
-        body: input.body as BodyInit | undefined,
-      }),
+      localHttpRequest(
+        new Request(url, {
+          method: input.method,
+          headers: input.headers,
+          body: input.body as BodyInit | undefined,
+        }),
+        input.headers,
+      ),
     );
     let body: Uint8Array;
     if (/^\/api\/brew-configs\/[1-9]\d*\/preview$/.test(url.pathname) && response.ok) {

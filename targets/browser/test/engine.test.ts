@@ -6,6 +6,10 @@ import { fileURLToPath } from 'node:url';
 import { BrowserSqliteEngine } from '../src/engine.js';
 import { migrateDatabase } from '../../node/src/db/database.js';
 import { migrateSqlite, type Migration } from '../../../packages/db/src/migrate.js';
+import { WasmArchives } from '../../../packages/db/src/wasm-archive.js';
+import type { ArchiveReview, ArchiveReceipt } from '../../../packages/core/src/archive.js';
+import { ArchiveError } from '../../../packages/core/src/archive.js';
+import { wireError, fromWire } from '../src/errors.js';
 
 const directory = fileURLToPath(new URL('../../../packages/db/migrations/', import.meta.url));
 const migrations: Migration[] = readdirSync(directory)
@@ -430,4 +434,96 @@ test('replacement rejects control tables and invalid row shapes before touching 
   } finally {
     engine.close();
   }
+});
+
+test('browser transfer persists its receipt and previous library atomically, survives reopen, and rolls back a failed quota acknowledgement', async () => {
+  let durable!: Uint8Array<ArrayBuffer>;
+  let fail = false;
+  const save = async (image: Uint8Array<ArrayBuffer>) => {
+    if (fail) throw new DOMException('Quota exceeded', 'QuotaExceededError');
+    durable = image.slice();
+  };
+  const source = memory(),
+    target = memory(save);
+  let reopened: BrowserSqliteEngine | undefined;
+  try {
+    await source.migrate(migrations, 'UTC');
+    await source.execute([feed, article]);
+    await target.migrate(migrations, 'UTC');
+    await target.execute([{ sql: "INSERT INTO tags(name,color) VALUES('Keep me','#123456')" }]);
+    const before = target.archiveRows(),
+      epoch = target.archiveScope().epoch;
+    const codec = new WasmArchives(sqlite3, migrations, 'UTC');
+    const incoming = await codec.inspect(
+      await codec.create(source.archiveRows(), {
+        source: 'node',
+        createdAt: new Date().toISOString(),
+        preferences: { theme: 'dark' },
+      }),
+    );
+    const review = (await target.archiveOperation({
+      kind: 'review',
+      rows: incoming.rows,
+      manifest: incoming.manifest,
+      preferences: { theme: 'light' },
+    })) as ArchiveReview;
+    expect(target.archiveRows()).toEqual(before);
+    const acknowledged = durable.slice();
+    fail = true;
+    await expect(
+      target.archiveOperation({ kind: 'confirm', id: review.id, confirmed: true }),
+    ).rejects.toThrow('Quota exceeded');
+    expect(target.archiveRows()).toEqual(before);
+    expect(target.archiveScope().epoch).toBe(epoch);
+    expect(durable).toEqual(acknowledged);
+    expect(await target.archiveOperation({ kind: 'status', id: review.id })).toBeNull();
+    fail = false;
+    const receipt = (await target.archiveOperation({
+      kind: 'confirm',
+      id: review.id,
+      confirmed: true,
+    })) as ArchiveReceipt;
+    expect(receipt).toMatchObject({
+      status: 'complete',
+      canUndo: true,
+      preferences: { theme: 'dark' },
+    });
+    await expect(target.execute([{ sql: 'SELECT title FROM articles' }])).rejects.toThrow(/Reopen/);
+    reopened = new BrowserSqliteEngine(sqlite3, BrowserSqliteEngine.memory(sqlite3, durable), save);
+    await reopened.migrate(migrations, 'UTC');
+    expect(await reopened.archiveOperation({ kind: 'recent' })).toEqual(receipt);
+    expect(
+      await reopened.archiveOperation({ kind: 'confirm', id: review.id, confirmed: true }),
+    ).toEqual(receipt);
+    const previous = await reopened.archiveOperation({ kind: 'previous', id: review.id });
+    expect(previous).toEqual({ rows: before, preferences: { theme: 'light' } });
+    fail = true;
+    const imported = durable.slice();
+    await expect(reopened.archiveOperation({ kind: 'undo', id: review.id })).rejects.toThrow(
+      'Quota exceeded',
+    );
+    expect(durable).toEqual(imported);
+    expect(await reopened.archiveOperation({ kind: 'status', id: review.id })).toEqual(receipt);
+    fail = false;
+    expect(await reopened.archiveOperation({ kind: 'undo', id: review.id })).toMatchObject({
+      status: 'undone',
+      preferences: { theme: 'light' },
+    });
+    await expect(reopened.execute([{ sql: 'SELECT name FROM tags' }])).rejects.toThrow(/Reopen/);
+    reopened.archiveScope(true);
+    expect(reopened.archiveRows()).toEqual(before);
+    expect(
+      (await reopened.execute([{ sql: 'SELECT count(*) FROM articles_fts' }]))[0]!.rows,
+    ).toEqual([[0]]);
+  } finally {
+    source.close();
+    target.close();
+    reopened?.close();
+  }
+});
+
+test('browser transfer errors retain confirmation and conflict status across the worker boundary', () => {
+  const error = fromWire(wireError(new ArchiveError(428, 'Review first.')));
+  expect(error).toBeInstanceOf(ArchiveError);
+  expect(error).toMatchObject({ status: 428, message: 'Review first.' });
 });

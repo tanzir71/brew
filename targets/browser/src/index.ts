@@ -10,6 +10,8 @@ import type {
   Query,
   QueryResult,
   Response,
+  ArchiveJournalOperation,
+  ArchiveScope,
 } from './protocol.js';
 
 export type BrowserDrizzle = Omit<SqliteRemoteDatabase<typeof schema>, 'transaction'>;
@@ -70,6 +72,7 @@ export class BrowserDatabase {
     readonly persistence: Persistence,
     readonly sqliteVersion: string,
     readonly migrations: number,
+    readonly archiveScope: ArchiveScope,
   ) {
     this.db = this.makeDrizzle((queries) => this.execute(queries));
   }
@@ -78,16 +81,19 @@ export class BrowserDatabase {
       new Worker(new URL('./database.worker.ts', import.meta.url), { type: 'module' }),
     );
     try {
-      const result = await channel.request<{
-        persistence: Persistence;
-        sqliteVersion: string;
-        migrations: number;
-      }>({ kind: 'open', options });
+      const result = await channel.request<
+        ArchiveScope & {
+          persistence: Persistence;
+          sqliteVersion: string;
+          migrations: number;
+        }
+      >({ kind: 'open', options });
       return new BrowserDatabase(
         channel,
         result.persistence,
         result.sqliteVersion,
         result.migrations,
+        result,
       );
     } catch (error) {
       channel.stop();
@@ -150,6 +156,28 @@ export class BrowserDatabase {
   /** Quiesce the owning services first, then close/reopen this connection before resuming them. */
   replaceArchive(rows: ArchiveRows): Promise<void> {
     return this.enqueue(() => this.channel.request({ kind: 'archive-replace', rows }));
+  }
+  /** Owner-only commands remain available after replacement for durable recovery. */
+  archiveOperation<T>(operation: ArchiveJournalOperation): Promise<T> {
+    return this.enqueue(() => this.channel.request({ kind: 'archive-journal', operation }));
+  }
+  /** Retire this public scope without releasing the worker's lifetime Web Lock. */
+  renewArchiveScope(): Promise<BrowserDatabase> {
+    if (this.closing) return Promise.reject(new Error('Browser storage is closed.'));
+    this.closing = true;
+    return this.enqueue(async () => {
+      const scope = await this.channel.request<ArchiveScope>({ kind: 'archive-renew' });
+      return new BrowserDatabase(
+        this.channel,
+        this.persistence,
+        this.sqliteVersion,
+        this.migrations,
+        scope,
+      );
+    }, true).catch((error) => {
+      this.closing = false;
+      throw error;
+    });
   }
   close(): Promise<void> {
     if (this.closing) return this.queue;

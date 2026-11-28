@@ -237,6 +237,10 @@ export function writeArchiveRows(target: ArchiveSql, rows: ArchiveRows, rotateId
     target.run('INSERT INTO sqlite_sequence(name,seq) VALUES(?,?)', [row.name, row.seq]);
   if (target.all('PRAGMA foreign_key_check').length)
     throw new Error('The archive has broken references. Your previous library has been kept.');
-  if (rotateIdentity)
+  if (rotateIdentity) {
     target.run('UPDATE __brew_library_identity SET epoch=lower(hex(randomblob(16))) WHERE id=1');
+    target.run(
+      'INSERT INTO __brew_archive_check(id,expected_epoch) SELECT id,epoch FROM __brew_library_identity WHERE id=1 ON CONFLICT(id) DO UPDATE SET expected_epoch=excluded.expected_epoch',
+    );
+  }
 }

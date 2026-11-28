@@ -6,6 +6,11 @@ import type { RelayConfig } from './relay.js';
 import type { LibraryOperation, LibraryReply, WorkerRequest } from './library-protocol.js';
 import type { NotificationPort } from '../../../packages/core/src/ports.js';
 import type { BrowserHttpResponse } from './api.js';
+import { createApiBase } from '../../../packages/api/src/api-base.js';
+import { registerArchiveRoutes } from '../../../packages/api/src/routes/archives.js';
+import type { ArchiveReceipt } from '../../../packages/core/src/archive.js';
+import { BrowserArchiveOwner } from './archive-owner.js';
+import { localHttpRequest } from './http-request.js';
 
 export interface BrowserLibraryOptions extends OpenOptions {
   assetBase?: string;
@@ -25,15 +30,41 @@ export class BrowserLibrary {
   private timer: ReturnType<typeof setInterval> | undefined;
   private due: Promise<FetchCycle> | undefined;
   private closing: Promise<void> | undefined;
+  private changing = false;
+  private transfer: Promise<ArchiveReceipt> | undefined;
+  private resumeTimer: ReturnType<typeof setTimeout> | undefined;
+  private archiveApp: ReturnType<typeof createApiBase>;
   private dead = false;
   private wake = () => {
     if (document.visibilityState !== 'hidden') this.background();
   };
   private constructor(
-    readonly storage: BrowserDatabase,
+    private currentStorage: BrowserDatabase,
     private options: BrowserLibraryOptions,
   ) {
-    this.worker.onmessage = async ({ data }: MessageEvent<LibraryReply | WorkerRequest>) => {
+    this.archiveApp = createApiBase();
+    this.archiveApp.use('*', async (c, next) => {
+      c.header('X-Brew-Library-Epoch', this.storage.archiveScope.epoch);
+      await next();
+    });
+    registerArchiveRoutes(this.archiveApp, {
+      outputBaseUrl: window.location.origin,
+      archives: new BrowserArchiveOwner(
+        () => this.storage,
+        (work) => this.transition(work),
+        () => this.dead,
+      ),
+    });
+    this.bindWorker();
+  }
+  get storage() {
+    return this.currentStorage;
+  }
+  private bindWorker() {
+    const storage = this.storage,
+      options = this.options,
+      worker = this.worker;
+    worker.onmessage = async ({ data }: MessageEvent<LibraryReply | WorkerRequest>) => {
       if ('kind' in data) {
         try {
           if (data.kind === 'notify' && !options.notifications)
@@ -42,9 +73,9 @@ export class BrowserLibrary {
             data.kind === 'sql'
               ? await storage.execute(data.queries)
               : await options.notifications?.notify(data.article);
-          this.worker.postMessage({ kind: 'reply', id: data.id, ok: true, value });
+          worker.postMessage({ kind: 'reply', id: data.id, ok: true, value });
         } catch (error) {
-          this.worker.postMessage({
+          worker.postMessage({
             kind: 'reply',
             id: data.id,
             ok: false,
@@ -52,15 +83,20 @@ export class BrowserLibrary {
           });
         }
       } else {
+        if (worker !== this.worker) return;
         const pending = this.pending.get(data.id);
         this.pending.delete(data.id);
         if (data.ok) pending?.resolve(data.value);
         else pending?.reject(fromWire(data.error));
       }
     };
-    this.worker.onerror = () => this.fail(new Error('Browser fetching worker failed.'));
-    this.worker.onmessageerror = () =>
-      this.fail(new Error('Browser fetching returned an unreadable message.'));
+    worker.onerror = () => {
+      if (worker === this.worker) this.fail(new Error('Browser fetching worker failed.'));
+    };
+    worker.onmessageerror = () => {
+      if (worker === this.worker)
+        this.fail(new Error('Browser fetching returned an unreadable message.'));
+    };
   }
   static async open(options: BrowserLibraryOptions = {}) {
     const storage = await BrowserDatabase.open({
@@ -70,26 +106,31 @@ export class BrowserLibrary {
     let library: BrowserLibrary | undefined;
     try {
       library = new BrowserLibrary(storage, options);
-      await library.request<RelayStatus>({
-        kind: 'initialize',
-        options: {
-          origin: window.location.origin,
-          assetBase: options.assetBase ?? new URL('./', window.location.href).href,
-          timezone: options.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
-          webmcp: options.webmcp === true,
-        },
-      });
-      library.timer = setInterval(() => library!.background(), 60_000);
-      window.addEventListener('online', library.wake);
-      window.addEventListener('pageshow', library.wake);
-      document.addEventListener('visibilitychange', library.wake);
-      library.background();
+      await library.initializeRuntime();
       return library;
     } catch (error) {
       library?.fail(new Error('Browser library could not open.'));
       await storage.close();
       throw error;
     }
+  }
+  private async initializeRuntime() {
+    await this.request<RelayStatus>({
+      kind: 'initialize',
+      options: {
+        origin: window.location.origin,
+        assetBase: this.options.assetBase ?? new URL('./', window.location.href).href,
+        timezone: this.options.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+        webmcp: this.options.webmcp === true,
+        libraryEpoch: this.storage.archiveScope.epoch,
+        requireLibraryEpoch: this.storage.archiveScope.requireLibraryEpoch,
+      },
+    });
+    this.timer = setInterval(() => this.background(), 60_000);
+    window.addEventListener('online', this.wake);
+    window.addEventListener('pageshow', this.wake);
+    document.addEventListener('visibilitychange', this.wake);
+    this.background();
   }
   private request<T>(operation: LibraryOperation): Promise<T> {
     if (this.dead) return Promise.reject(new Error('Browser library is closed.'));
@@ -105,10 +146,16 @@ export class BrowserLibrary {
     });
   }
   private background() {
-    if (!this.closing)
-      void this.refreshDue().catch((error) =>
-        this.options.onError?.(error instanceof Error ? error.message : 'Browser fetching failed.'),
-      );
+    if (this.closing || this.changing || this.dead) return;
+    const remaining = Math.min(30_000, this.storage.archiveScope.undoUntil - Date.now());
+    if (remaining > 0) {
+      clearTimeout(this.resumeTimer);
+      this.resumeTimer = setTimeout(() => this.background(), remaining);
+      return;
+    }
+    void this.refreshDue().catch((error) =>
+      this.options.onError?.(error instanceof Error ? error.message : 'Browser fetching failed.'),
+    );
   }
   async fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
     if (this.closing) throw new Error('Browser library is closed.');
@@ -117,13 +164,27 @@ export class BrowserLibrary {
         ? new Request(input, init)
         : new Request(new URL(String(input), window.location.origin), init);
     if (request.signal.aborted) throw request.signal.reason;
+    const url = new URL(request.url);
+    if (url.origin !== window.location.origin) throw new Error('Use the local library API.');
+    const headers = new Headers(request.headers);
+    for (const [name, value] of new Headers(
+      init?.headers ?? (input instanceof Request ? input.headers : undefined),
+    ))
+      headers.set(name, value);
+    if (!['GET', 'HEAD'].includes(request.method) && !headers.has('Origin'))
+      headers.set('Origin', window.location.origin);
+    // Transfers cannot execute inside the worker whose in-flight requests must drain.
+    if (url.pathname.startsWith('/api/archive/'))
+      return this.archiveApp.fetch(localHttpRequest(request, headers));
+    if (this.changing || this.dead)
+      return Response.json(
+        { error: 'Brew is reopening the library. Use library transfer recovery or reload.' },
+        { status: 503, headers: { 'Retry-After': '1', 'Cache-Control': 'no-store' } },
+      );
     const body = ['GET', 'HEAD'].includes(request.method)
       ? undefined
       : new Uint8Array(await request.arrayBuffer());
     if (this.closing) throw new Error('Browser library is closed.');
-    const headers = new Headers(request.headers);
-    if (!['GET', 'HEAD'].includes(request.method) && !headers.has('Origin'))
-      headers.set('Origin', window.location.origin);
     const pending = this.request<BrowserHttpResponse>({
       kind: 'http',
       request: {
@@ -159,7 +220,8 @@ export class BrowserLibrary {
     );
   }
   refreshDue(): Promise<FetchCycle> {
-    if (this.closing) return Promise.reject(new Error('Browser library is closed.'));
+    if (this.closing || this.changing || this.dead)
+      return Promise.reject(new Error('Browser library is closed.'));
     if (!this.due)
       this.due = this.cycle().finally(() => {
         this.due = undefined;
@@ -172,35 +234,82 @@ export class BrowserLibrary {
     return result;
   }
   refreshFeed(feedId: number) {
-    if (this.closing) return Promise.reject(new Error('Browser library is closed.'));
+    if (this.closing || this.changing || this.dead)
+      return Promise.reject(new Error('Browser library is closed.'));
     if (!Number.isSafeInteger(feedId) || feedId <= 0)
       return Promise.reject(new TypeError('Use a positive feed ID.'));
     return this.cycle(feedId);
   }
   async configureRelay(config: RelayConfig | null) {
-    if (this.closing) throw new Error('Browser library is closed.');
+    if (this.closing || this.changing || this.dead) throw new Error('Browser library is closed.');
     this.worker.postMessage({ kind: 'abort' });
     return this.request<RelayStatus>({ kind: 'configure', config });
   }
   close() {
     return (this.closing ??= (async () => {
-      clearInterval(this.timer);
-      window.removeEventListener('online', this.wake);
-      window.removeEventListener('pageshow', this.wake);
-      document.removeEventListener('visibilitychange', this.wake);
-      this.worker.postMessage({ kind: 'halt' });
+      await this.transfer?.catch(() => undefined);
       try {
-        if (!this.dead) await this.request({ kind: 'close' });
+        await this.stopRuntime();
       } finally {
-        this.fail(new Error('Browser library is closed.'));
         await this.storage.close();
       }
     })());
+  }
+  private async stopRuntime() {
+    if (this.dead) return;
+    this.worker.postMessage({ kind: 'halt' });
+    try {
+      await this.request({ kind: 'close' });
+    } finally {
+      this.fail(new Error('Browser library services were retired.'));
+    }
+  }
+  private transition(work: () => Promise<ArchiveReceipt>) {
+    const pending = this.replaceRuntime(work);
+    this.transfer = pending;
+    const clear = () => {
+      if (this.transfer === pending) this.transfer = undefined;
+    };
+    void pending.then(clear, clear);
+    return pending;
+  }
+  private async replaceRuntime(work: () => Promise<ArchiveReceipt>) {
+    this.changing = true;
+    let receipt: ArchiveReceipt | undefined;
+    let failure: unknown;
+    try {
+      await this.stopRuntime();
+      receipt = await work();
+    } catch (error) {
+      failure = error;
+    }
+    try {
+      this.currentStorage = await this.storage.renewArchiveScope();
+      this.worker = new Worker(new URL('./library.worker.ts', import.meta.url), { type: 'module' });
+      this.dead = false;
+      this.bindWorker();
+      await this.initializeRuntime();
+    } catch (error) {
+      this.fail(
+        new Error('The saved library could not reopen. Use transfer recovery or reload Brew.'),
+      );
+      this.options.onError?.(
+        error instanceof Error ? error.message : 'The saved library could not reopen.',
+      );
+      if (receipt) return { ...receipt, restartRequired: true };
+      throw failure ?? error;
+    } finally {
+      this.changing = false;
+      this.background();
+    }
+    if (failure) throw failure;
+    return receipt!;
   }
   private fail(error: Error) {
     this.dead = true;
     this.worker.terminate();
     clearInterval(this.timer);
+    clearTimeout(this.resumeTimer);
     window.removeEventListener('online', this.wake);
     window.removeEventListener('pageshow', this.wake);
     document.removeEventListener('visibilitychange', this.wake);

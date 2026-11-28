@@ -1,4 +1,4 @@
-/* global window, fetch */
+/* global window, fetch, FormData, Blob, navigator */
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { createServer } from 'node:http';
@@ -170,6 +170,22 @@ try {
                 preferences: inspected.manifest.preferences,
               }),
             );
+            native.sqlite.prepare("DELETE FROM settings WHERE key='browser_first_run'").run();
+            native.sqlite
+              .prepare("UPDATE articles SET title='Node transfer letter' WHERE id=90")
+              .run();
+            native.sqlite
+              .prepare(
+                "INSERT INTO ingest_jobs(id,feed_id,runner,expires_at) VALUES('transfer-lease',90,'previous-owner',?)",
+              )
+              .run(Date.now() + 60000);
+            returned.set(
+              'owner-' + key,
+              await exportNodeArchive(native, {
+                createdAt: new Date().toISOString(),
+                preferences: { theme: 'dark' },
+              }),
+            );
           } finally {
             native.close();
           }
@@ -235,6 +251,161 @@ try {
           assert.equal(roundtrip.search, 1);
           assert.equal(roundtrip.total, 14);
           assert.equal(roundtrip.source, 'node');
+          const owner = await page.evaluate(
+            async ({ key, persistence }) => {
+              const runtime = window.runtime;
+              let library = await runtime.openBrowserLibrary({
+                name: 'archive-' + key,
+                persistence,
+              });
+              const call = (path, method = 'GET', body, headers = {}) =>
+                library.fetch('/api/archive/' + path, {
+                  method,
+                  headers: {
+                    ...(body && !(body instanceof FormData)
+                      ? { 'Content-Type': 'application/json' }
+                      : {}),
+                    ...headers,
+                  },
+                  body: body instanceof FormData ? body : body ? JSON.stringify(body) : undefined,
+                });
+              const review = async (bytes) => {
+                const form = new FormData();
+                form.set('file', new Blob([bytes]), 'from-node.brew');
+                form.set('preferences', JSON.stringify({ theme: 'light' }));
+                const response = await call('review', 'POST', form);
+                if (!response.ok) throw new Error(await response.text());
+                return response.json();
+              };
+              try {
+                for (const headers of [
+                  { Origin: 'https://foreign.test' },
+                  { 'Sec-Fetch-Site': 'cross-site' },
+                  { Authorization: 'Basic scoped' },
+                  { Authorization: 'Bearer scoped' },
+                ]) {
+                  if ((await call('export', 'POST', {}, headers)).status !== 403)
+                    throw new Error('The owner boundary admitted foreign or scoped credentials.');
+                }
+                const bytes = new Uint8Array(
+                  await (await fetch('/returned/owner-' + key)).arrayBuffer(),
+                );
+                const incoming = await runtime.inspectBrowserArchive(bytes);
+                const first = await review(bytes);
+                if ((await call(first.id + '/confirm', 'POST', { confirm: false })).status !== 428)
+                  throw new Error('Confirmation was not required.');
+                if (!(await call(first.id, 'DELETE')).ok) throw new Error('Cancel failed.');
+                const stale = await review(bytes);
+                await library.storage.run('UPDATE articles SET read_at=555 WHERE id=90');
+                if ((await call(stale.id + '/confirm', 'POST', { confirm: true })).status !== 409)
+                  throw new Error('A stale review was accepted.');
+                const before = await library.storage.archiveRows();
+                const oldStorage = library.storage;
+                const oldEpoch = (await library.fetch('/api/health')).headers.get(
+                  'x-brew-library-epoch',
+                );
+                const ready = await review(bytes);
+                const confirmed = await call(ready.id + '/confirm', 'POST', { confirm: true });
+                if (!confirmed.ok) throw new Error(await confirmed.text());
+                const receipt = await confirmed.json();
+                if (!receipt.canUndo || receipt.restartRequired)
+                  throw new Error('The imported graph did not reopen with Undo.');
+                let fenced = false;
+                try {
+                  await oldStorage.run('UPDATE articles SET read_at=999');
+                } catch {
+                  fenced = true;
+                }
+                if (!fenced) throw new Error('The retired storage scope still writes.');
+                await oldStorage.close();
+                if (
+                  JSON.stringify(await library.storage.archiveRows()) !==
+                  JSON.stringify(incoming.rows)
+                )
+                  throw new Error('Imported rows changed before Undo expired.');
+                const boot = await (await library.fetch('/api/browser/start')).json();
+                if (!boot.ready) throw new Error('A Node import fell back into sample setup.');
+                const staleWrite = await library.fetch('/api/articles/90', {
+                  method: 'PATCH',
+                  headers: {
+                    'Content-Type': 'application/json',
+                    'X-Brew-Library-Epoch': oldEpoch,
+                    'Sec-Fetch-Site': 'same-origin',
+                  },
+                  body: JSON.stringify({ read: false }),
+                });
+                if (staleWrite.status !== 409)
+                  throw new Error('An obsolete HTTP view wrote to imported IDs.');
+                const missingEpoch = await library.fetch('/api/articles/90', {
+                  method: 'PATCH',
+                  headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin' },
+                  body: JSON.stringify({ read: false }),
+                });
+                if (missingEpoch.status !== 409)
+                  throw new Error('An obsolete view without an identity wrote to imported IDs.');
+                const replay = await (
+                  await call(ready.id + '/confirm', 'POST', { confirm: true })
+                ).json();
+                if (JSON.stringify(replay) !== JSON.stringify(receipt))
+                  throw new Error('Confirmation replay changed its receipt.');
+                const previous = await runtime.inspectBrowserArchive(
+                  new Uint8Array(await (await call(ready.id + '/previous.brew')).arrayBuffer()),
+                );
+                if (
+                  JSON.stringify(previous.rows) !== JSON.stringify(before) ||
+                  previous.manifest.preferences.theme !== 'light'
+                )
+                  throw new Error('The previous-library download is not exact.');
+                await library.close();
+                library = await runtime.openBrowserLibrary({ name: 'archive-' + key, persistence });
+                const recovered = await (await call('recent')).json();
+                if (recovered.id !== ready.id || !recovered.canUndo)
+                  throw new Error('Durable Undo did not survive reopening.');
+                if (
+                  JSON.stringify(await library.storage.archiveRows()) !==
+                  JSON.stringify(incoming.rows)
+                )
+                  throw new Error('Startup mutated imported leases during Undo.');
+                const undone = await (await call(ready.id + '/undo', 'POST')).json();
+                if (undone.status !== 'undone' || undone.preferences.theme !== 'light')
+                  throw new Error('Undo did not restore its preferences.');
+                if (JSON.stringify(await library.storage.archiveRows()) !== JSON.stringify(before))
+                  throw new Error('Undo did not restore exact personal rows.');
+                const locks = await navigator.locks.query();
+                if (!locks.held.some((lock) => lock.name === 'brew:database:archive-' + key))
+                  throw new Error('Transfer lost its storage owner lock.');
+                await library.storage.execute([
+                  { sql: 'DELETE FROM __brew_archive_jobs' },
+                  { sql: "DELETE FROM settings WHERE key='browser_first_run'" },
+                ]);
+                await library.close();
+                library = await runtime.openBrowserLibrary({ name: 'archive-' + key, persistence });
+                if (!(await (await library.fetch('/api/browser/start')).json()).ready)
+                  throw new Error('Receipt cleanup returned the imported library to sample setup.');
+                const expiredGuard = await library.fetch('/api/articles/90', {
+                  method: 'PATCH',
+                  headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin' },
+                  body: JSON.stringify({ read: false }),
+                });
+                if (expiredGuard.status !== 409)
+                  throw new Error('Receipt cleanup removed stale-view admission.');
+                return {
+                  confirmation: true,
+                  cancel: true,
+                  stale: true,
+                  fenced,
+                  reopen: true,
+                  undo: true,
+                  nodeImport: true,
+                  exact: true,
+                };
+              } finally {
+                await library.close();
+              }
+            },
+            { key, persistence },
+          );
+          assert(owner.exact && owner.undo && owner.reopen && owner.fenced);
           reports.push({
             name,
             persistence,
@@ -248,6 +419,10 @@ try {
               'corruption leaves the live library unchanged',
               'actual browser replacement and old-scope rejection',
               'exact rows and search after persistent browser reopen',
+              'actual owner API confirmation, Cancel and stale-review rejection',
+              'retired storage and obsolete HTTP namespace rejection',
+              'Node import without browser setup state, preserved leases and reload Undo',
+              'exact previous-library download and preference restoration',
             ],
           });
           process.stdout.write(key + ' archive round-trip passed\n');

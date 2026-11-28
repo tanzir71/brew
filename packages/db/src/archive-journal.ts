@@ -258,6 +258,10 @@ export class ArchiveJournal {
     });
   }
   cleanup() {
+    // Upgrade receipts written before the permanent namespace guard was introduced.
+    this.sql.run(
+      "INSERT INTO __brew_archive_check(id,expected_epoch) SELECT id,epoch FROM __brew_library_identity WHERE id=1 AND NOT EXISTS(SELECT 1 FROM __brew_archive_check WHERE id=1) AND EXISTS(SELECT 1 FROM __brew_archive_jobs WHERE kind='import' AND state IN ('complete','undone') AND epoch=__brew_library_identity.epoch)",
+    );
     // Keep expired Undo backups for a day for explicit download recovery.
     this.sql.run('DELETE FROM __brew_archive_jobs WHERE expires_at<?', [this.now() - 86_400_000]);
   }

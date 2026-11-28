@@ -1,6 +1,7 @@
 import type { Database, Sqlite3Static, SqlValue } from '@sqlite.org/sqlite-wasm';
 import { migrateSqlite, type Migration } from '../../../packages/db/src/migrate.js';
-import type { Query, QueryResult } from './protocol.js';
+import type { Query, QueryResult, ArchiveJournalOperation, ArchiveScope } from './protocol.js';
+import { ArchiveJournal } from '../../../packages/db/src/archive-journal.js';
 import { openSqliteImage } from '../../../packages/db/src/sqlite-image.js';
 import {
   captureArchiveRows,
@@ -8,7 +9,11 @@ import {
   type ArchiveRows,
 } from '../../../packages/db/src/archive-sql.js';
 import { wasmArchiveSql } from '../../../packages/db/src/wasm-archive.js';
-import { LibraryFence } from '../../../packages/db/src/library-fence.js';
+import {
+  LibraryFence,
+  libraryEpoch,
+  libraryEpochRequired,
+} from '../../../packages/db/src/library-fence.js';
 
 export type SnapshotCommit = (image: Uint8Array<ArrayBuffer>) => Promise<void>;
 
@@ -95,6 +100,65 @@ export class BrowserSqliteEngine {
     } catch (error) {
       if (!this.sqlite3.capi.sqlite3_get_autocommit(this.connection))
         this.connection.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  archiveScope(renew = false): ArchiveScope {
+    if (this.transactionOpen) throw new Error('Cannot reopen an unfinished transaction.');
+    if (renew)
+      this.fence = this.fence?.rebind() ?? new LibraryFence(wasmArchiveSql(this.connection));
+    const epoch = libraryEpoch(wasmArchiveSql(this.connection));
+    const [row] = this.connection.selectObjects(
+      "SELECT count(*) AS present,max(expires_at) AS expires FROM __brew_archive_jobs WHERE kind='import' AND state IN ('complete','undone') AND epoch=?",
+      [epoch],
+    ) as Array<{ present: number; expires: number | null }>;
+    return {
+      epoch,
+      requireLibraryEpoch: libraryEpochRequired(wasmArchiveSql(this.connection)),
+      undoUntil: row?.expires ?? 0,
+    };
+  }
+
+  /** Exclusive owner commands persist personal rows and their recovery receipt together. */
+  async archiveOperation(operation: ArchiveJournalOperation): Promise<unknown> {
+    if (this.transactionOpen) throw new Error('Cannot transfer an unfinished transaction.');
+    const before = this.sqlite3.capi.sqlite3_total_changes(this.connection);
+    try {
+      const work = () => {
+        const journal = new ArchiveJournal(wasmArchiveSql(this.connection), Date.now, () =>
+          crypto.randomUUID().replaceAll('-', ''),
+        );
+        journal.cleanup();
+        switch (operation.kind) {
+          case 'review':
+            return journal.review(operation.rows, operation.manifest, operation.preferences);
+          case 'confirm':
+            return journal.confirm(operation.id, operation.confirmed);
+          case 'undo':
+            return journal.undo(operation.id);
+          case 'status':
+            return journal.status(operation.id);
+          case 'recent':
+            return journal.recent();
+          case 'previous':
+            return {
+              rows: journal.previous(operation.id),
+              preferences: journal.previousPreferences(operation.id),
+            };
+          case 'cancel':
+            return journal.cancel(operation.id);
+        }
+      };
+      const value = this.fence ? this.fence.privileged(work) : work();
+      if (this.save && before !== this.sqlite3.capi.sqlite3_total_changes(this.connection)) {
+        const image = this.sqlite3.capi.sqlite3_js_db_export(this.connection);
+        await this.save(image);
+        this.checkpoint = image;
+      }
+      return value;
+    } catch (error) {
+      this.restoreCheckpoint();
       throw error;
     }
   }

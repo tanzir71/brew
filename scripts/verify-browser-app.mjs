@@ -1,4 +1,6 @@
-/* global window, document, fetch */
+/* global window, document, fetch, localStorage, sessionStorage, Request, getComputedStyle */
+import { Buffer } from 'node:buffer';
+import AxeBuilder from '@axe-core/playwright';
 import { URL } from 'node:url';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
@@ -8,6 +10,7 @@ import path from 'node:path';
 import process from 'node:process';
 import { chromium, firefox, expect } from '@playwright/test';
 import { browserLaunchOptions } from './lib/browser-launch.mjs';
+import { inspectNodeArchive } from '../dist/targets/node/src/ports/archive.js';
 
 const root = path.resolve('docs/browser');
 const publicUrl = process.env.BREW_BROWSER_APP_URL
@@ -283,6 +286,132 @@ try {
       assert.equal((await api(page, '/api/feeds')).value.length, 3);
       assert.equal((await api(page, '/api/capabilities')).value.fetchConfigured, false);
       report.checks.push('accessible relay setup, redaction, saved-token retention and disconnect');
+      await page.getByRole('button', { name: 'Close setup guide', exact: true }).click();
+      const transferGeometry = await page.locator('.runs-transfer button').evaluateAll((buttons) =>
+        buttons.map((button) => {
+          const box = button.getBoundingClientRect(),
+            image = button.querySelector('img'),
+            icon = image.getBoundingClientRect();
+          return {
+            left: box.left,
+            right: box.right,
+            height: box.height,
+            width: icon.width,
+            iconHeight: icon.height,
+            naturalWidth: image.naturalWidth,
+          };
+        }),
+      );
+      assert.equal(transferGeometry.length, 2);
+      assert.equal(
+        await page
+          .locator('.runs-transfer')
+          .evaluate((element) => getComputedStyle(element).columnGap),
+        '8px',
+      );
+      // Firefox DOMRect coordinates carry floating-point noise below a CSS layout unit.
+      assert.equal(Math.round((transferGeometry[1].left - transferGeometry[0].right) * 64), 8 * 64);
+      for (const button of transferGeometry) {
+        assert.equal(button.height, 36);
+        assert.equal(button.width, 16);
+        assert.equal(button.iconHeight, 16);
+        assert.equal(button.naturalWidth, 16);
+      }
+      await page.evaluate(() => localStorage.setItem('brew:theme', 'dark'));
+      const [downloaded] = await Promise.all([
+        page.waitForEvent('download'),
+        page.getByRole('button', { name: 'Export .brew file', exact: true }).click(),
+      ]);
+      const archiveChunks = [];
+      for await (const chunk of await downloaded.createReadStream()) archiveChunks.push(chunk);
+      const archive = Buffer.concat(archiveChunks);
+      const native = await inspectNodeArchive(archive);
+      assert.equal(native.manifest.source, 'browser');
+      assert.equal(native.manifest.preferences.theme, 'dark');
+      assert.equal(native.counts.articles, 13);
+      await page.evaluate(() => localStorage.setItem('brew:theme', 'light'));
+      assert.equal((await api(page, '/api/articles/' + id, 'PATCH', { read: true })).status, 200);
+      const chooseArchive = async () => {
+        await page.getByRole('button', { name: 'Import', exact: true }).click();
+        const dialog = page.getByRole('dialog', { name: 'Import .brew file', exact: true });
+        await dialog.getByLabel('Brew archive', { exact: true }).setInputFiles({
+          name: 'browser-library.brew',
+          mimeType: 'application/vnd.brew+zip',
+          buffer: archive,
+        });
+        await expect(
+          dialog.getByRole('button', { name: 'Replace my library', exact: true }),
+        ).toBeEnabled();
+        return dialog;
+      };
+      let archiveDialog = await chooseArchive();
+      for (const theme of ['light', 'dark']) {
+        await page.evaluate(
+          (theme) => (document.documentElement.dataset.resolvedTheme = theme),
+          theme,
+        );
+        await page.screenshot({ path: path.join(output, `${name}-archive-${theme}.png`) });
+        await page.setViewportSize({ width: 390, height: 844 });
+        assert(
+          await archiveDialog.evaluate((element) => element.scrollWidth <= element.clientWidth),
+        );
+        assert.deepEqual(
+          (await new AxeBuilder({ page }).include('dialog[open]').analyze()).violations.filter(
+            (item) => ['serious', 'critical'].includes(item.impact),
+          ),
+          [],
+        );
+        await page.screenshot({ path: path.join(output, `${name}-archive-phone-${theme}.png`) });
+        await page.setViewportSize({ width: 1440, height: 960 });
+      }
+      await page.evaluate(() => (document.documentElement.dataset.resolvedTheme = 'light'));
+      await archiveDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await expect(page.getByRole('button', { name: 'Import', exact: true })).toBeFocused();
+      assert((await api(page, '/api/articles/' + id)).value.readAt);
+      archiveDialog = await chooseArchive();
+      await page.evaluate(() => {
+        const delegate = window.fetch.bind(window);
+        window.fetch = async (input, init) => {
+          const response = await delegate(input, init);
+          const url = input instanceof Request ? input.url : String(input);
+          if (/\/api\/archive\/[^/]+\/confirm$/.test(url)) {
+            sessionStorage.setItem(
+              'archive-confirm-attempts',
+              String(Number(sessionStorage.getItem('archive-confirm-attempts') ?? 0) + 1),
+            );
+            if (response.ok && !sessionStorage.getItem('archive-lost-ack')) {
+              sessionStorage.setItem('archive-lost-ack', 'once');
+              throw new TypeError('Simulated lost acknowledgement after durable replacement.');
+            }
+          }
+          return response;
+        };
+      });
+      await archiveDialog.getByRole('button', { name: 'Replace my library', exact: true }).click();
+      const transferResult = page.getByRole('region', {
+        name: 'Library transfer result',
+        exact: true,
+      });
+      await expect(
+        transferResult.getByRole('button', { name: 'Undo import', exact: true }),
+      ).toBeVisible();
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+      assert.equal(
+        await page.evaluate(() => sessionStorage.getItem('archive-confirm-attempts')),
+        '1',
+      );
+      assert.equal((await api(page, '/api/articles/' + id)).value.readAt, null);
+      await page.reload();
+      await expect(
+        transferResult.getByRole('button', { name: 'Undo import', exact: true }),
+      ).toBeEnabled();
+      await transferResult.getByRole('button', { name: 'Undo import', exact: true }).click();
+      await expect(transferResult).toContainText('Library import undone.');
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+      assert((await api(page, '/api/articles/' + id)).value.readAt);
+      report.checks.push(
+        'actual .brew download inspected by Node, review and Cancel, lost-acknowledgement recovery, reload Undo and preferences',
+      );
       if (name === 'chromium') {
         const cdp = await context.newCDPSession(page);
         await cdp.send('ServiceWorker.enable');

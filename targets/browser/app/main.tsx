@@ -10,6 +10,7 @@ import { openBrowserLibrary, type BrowserLibrary } from '../src/index';
 import type { BrowserStart } from '../src/start';
 import { connectBrowserHttp } from './bridge';
 import { navigationLinks } from '../../../packages/web/src/navigationHref';
+import { libraryEpochFetch } from '../../../packages/web/src/libraryEpochFetch';
 import {
   browserBase,
   browserHref,
@@ -22,6 +23,9 @@ import '../../../packages/web/src/styles.css';
 import '../../../packages/web/src/styles/first-run.css';
 
 navigationLinks.href = browserHref;
+window.fetch = libraryEpochFetch(window.fetch.bind(window), window.location.origin, () =>
+  window.location.reload(),
+);
 
 const preferences = initialBrowserPreferences();
 const resolved =
