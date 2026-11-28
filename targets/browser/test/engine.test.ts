@@ -437,6 +437,33 @@ test('replacement rejects control tables and invalid row shapes before touching 
   }
 });
 
+test('WASM inspects the full client-state format but refuses replacement before its complete owner workflow is enabled', async () => {
+  const engine = memory();
+  try {
+    await engine.migrate(migrations, 'UTC');
+    await engine.execute([feed, article]);
+    const before = engine.archiveRows(),
+      codec = new WasmArchives(sqlite3, migrations, 'UTC');
+    const clientFile = await codec.create(before, {
+      source: 'node',
+      createdAt: new Date().toISOString(),
+      clientState: { version: 1, entries: [['local', 'brew:saved-searches', '[]']] },
+    });
+    const inspected = await codec.inspect(clientFile);
+    expect(inspected.manifest.clientState?.entries[0]![2]).toBe('[]');
+    await expect(
+      engine.archiveOperation({
+        kind: 'review',
+        rows: inspected.rows,
+        manifest: inspected.manifest,
+      }),
+    ).rejects.toMatchObject({ status: 501 });
+    expect(engine.archiveRows()).toEqual(before);
+  } finally {
+    engine.close();
+  }
+});
+
 test('browser transfer persists its receipt and previous library atomically, survives reopen, and rolls back a failed quota acknowledgement', async () => {
   let durable!: Uint8Array<ArrayBuffer>;
   let fail = false;

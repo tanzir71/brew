@@ -187,6 +187,11 @@ export class CloudflareArchiveJournal {
     }
     if (archive.database.bytes > uploadLimit)
       throw new ArchiveError(413, 'This archive exceeds this instance’s upload limit.');
+    if (archive.version !== 1)
+      throw new ArchiveError(
+        501,
+        'Client-state archive import is not enabled yet. Keep this file and use an updated Brew instance when the workflow is available.',
+      );
     const layout = await this.snapshots.layout();
     if (
       !input.counts ||

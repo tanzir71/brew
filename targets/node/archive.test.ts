@@ -18,6 +18,27 @@ const hash = {
   sha256: async (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex'),
 };
 const metadata = { createdAt: '2026-11-28T12:00:00.000Z' };
+it('inspects format-two browser data without dropping it or admitting a partial primitive import', async () => {
+  const source = seed(),
+    target = openDatabase(':memory:');
+  try {
+    const state = {
+      version: 1 as const,
+      entries: [['local', 'brew:saved-searches', '[]']] as ['local', string, string][],
+    };
+    const inspected = await inspectNodeArchive(
+      await exportNodeArchive(source, { ...metadata, clientState: state }),
+    );
+    expect(inspected.manifest.clientState).toEqual(state);
+    const sql = nativeArchiveSql(target.sqlite),
+      before = captureArchiveRows(sql, sql);
+    expect(() => importNodeArchive(target, inspected)).toThrow(/Client-state archive import/);
+    expect(captureArchiveRows(sql, sql)).toEqual(before);
+  } finally {
+    source.close();
+    target.close();
+  }
+});
 function removeTemporaryDirectory(directory: string) {
   const absolute = path.resolve(directory);
   if (

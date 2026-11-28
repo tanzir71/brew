@@ -2,6 +2,7 @@ import type { D1Database } from '@cloudflare/workers-types';
 import { CloudflareArchiveSnapshots } from '../src/archive-snapshot.js';
 import { CloudflareStorage } from '../src/storage.js';
 import { CloudflareArchiveJournal } from '../src/archive-journal.js';
+import { CloudflareClientStateStore } from '../src/archive-client-state.js';
 import {
   archiveParts,
   type ArchiveRows,
@@ -19,6 +20,14 @@ export default {
     const storage = new CloudflareStorage(env.DB);
     const snapshots = new CloudflareArchiveSnapshots(storage, () => stamp);
     try {
+      if (kind.startsWith('client.')) {
+        const method = kind.slice(7);
+        if (!['begin', 'put', 'page', 'status'].includes(method))
+          throw new Error('Unknown browser-data fixture operation.');
+        const store = new CloudflareClientStateStore(storage, () => stamp);
+        const operation = Reflect.get(store, method) as (...args: unknown[]) => unknown;
+        return Response.json({ value: await operation.apply(store, args) });
+      }
       if (kind.startsWith('journal.')) {
         const method = kind.slice(8);
         if (method === 'stage') {

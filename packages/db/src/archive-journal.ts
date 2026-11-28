@@ -87,6 +87,11 @@ export class ArchiveJournal {
     manifest: ArchiveManifest,
     previousPreferences?: Record<string, string>,
   ): ArchiveReview {
+    if (manifest.version !== 1)
+      throw new ArchiveError(
+        501,
+        'Client-state archive import is not enabled yet. Keep this file until the complete client-state workflow is available.',
+      );
     const preferences = archivePreferences(previousPreferences);
     const id = key(this.id()),
       undo = key(this.id()),

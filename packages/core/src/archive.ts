@@ -1,5 +1,11 @@
 import type { Capabilities } from './types/capabilities.js';
 import { readArchiveZip, writeArchiveZip } from './archive-zip.js';
+import {
+  archiveClientState,
+  clientStateMaxBytes,
+  type ArchiveClientState,
+} from './archive-client-state.js';
+export const archiveManifestMaxBytes = clientStateMaxBytes + 65536;
 
 export interface ArchiveHashPort {
   sha256(bytes: Uint8Array): Promise<string>;
@@ -9,10 +15,11 @@ export interface ArchiveMetadata {
   source: Capabilities['mode'];
   migrations: string[];
   preferences?: Record<string, string>;
+  clientState?: ArchiveClientState;
 }
 export interface ArchiveManifest extends ArchiveMetadata {
   format: 'brew';
-  version: 1;
+  version: 1 | 2;
   database: { file: 'library.sqlite'; bytes: number; sha256: string };
 }
 export interface BrewArchive {
@@ -68,7 +75,7 @@ export function archivePreferences(value: unknown): Record<string, string> | und
 }
 export function archiveManifest(value: unknown): ArchiveManifest {
   check(
-    object(value) && value.format === 'brew' && value.version === 1,
+    object(value) && value.format === 'brew' && (value.version === 1 || value.version === 2),
     'This Brew archive version is not supported.',
   );
   const database = value.database;
@@ -105,14 +112,20 @@ export function archiveManifest(value: unknown): ArchiveManifest {
     'The Brew archive migration list is invalid.',
   );
   const preferences = archivePreferences(value.preferences);
+  check(
+    value.version === 2 ? value.clientState !== undefined : value.clientState === undefined,
+    'This Brew archive version does not match its browser-data payload.',
+  );
+  const clientState = value.version === 2 ? archiveClientState(value.clientState) : undefined;
   return {
     format: 'brew',
-    version: 1,
+    version: value.version,
     createdAt: value.createdAt,
     source: value.source as Capabilities['mode'],
     migrations: [...value.migrations] as string[],
     database: { file: 'library.sqlite', bytes: database.bytes, sha256: database.sha256 },
     ...(preferences === undefined ? {} : { preferences }),
+    ...(clientState === undefined ? {} : { clientState }),
   };
 }
 /** Only a cheap header check; target adapters must also validate schema, integrity and references. */
@@ -150,7 +163,7 @@ export async function createBrewArchive(
   const manifest = archiveManifest({
     ...metadata,
     format: 'brew',
-    version: 1,
+    version: metadata.clientState === undefined ? 1 : 2,
     database: {
       file: 'library.sqlite',
       bytes: database.length,
@@ -158,7 +171,10 @@ export async function createBrewArchive(
     },
   });
   const encoded = text.encode(JSON.stringify(manifest));
-  check(encoded.length <= 65536, 'The Brew archive manifest is too large.');
+  check(
+    encoded.length <= (manifest.version === 1 ? 65536 : archiveManifestMaxBytes),
+    'The Brew archive manifest is too large.',
+  );
   return writeArchiveZip(encoded, database);
 }
 export async function readBrewArchive(
@@ -166,9 +182,16 @@ export async function readBrewArchive(
   hash: ArchiveHashPort,
 ): Promise<BrewArchive> {
   const files = readArchiveZip(bytes);
-  check(files['manifest.json'].length <= 65536, 'The Brew archive manifest is too large.');
+  check(
+    files['manifest.json'].length <= archiveManifestMaxBytes,
+    'The Brew archive manifest is too large.',
+  );
   const manifest = archiveManifest(
     JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(files['manifest.json'])),
+  );
+  check(
+    files['manifest.json'].length <= (manifest.version === 1 ? 65536 : archiveManifestMaxBytes),
+    'The Brew archive manifest is too large.',
   );
   const database = files['library.sqlite'];
   check(

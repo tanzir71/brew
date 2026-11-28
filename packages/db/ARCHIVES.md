@@ -69,6 +69,41 @@ exists in current source builds, including client-side file processing and reloa
 Undo. The remaining client-state portability audit is open. A raw SQLite download
 or OPML export is not equivalent to this feature.
 
+The client-state extension is under implementation. The file codec and isolated
+native/WASM inspectors understand explicit format version 2, which adds a
+versioned snapshot of app-owned local-storage strings. This includes saved
+searches (without a per-search truncation limit), per-view density, Calm mode,
+sidebar state, the last Brew and complete reading-preference JSON. Runtime
+transfer markers, relay credentials and unrelated origin storage are excluded.
+Session saved-search Undo is permitted only in a recovery snapshot, never in a
+portable file. An empty snapshot is authoritative; an absent snapshot remains a
+legacy version-one file. Raw JSON string values retain NUL, Unicode and lone
+UTF-16 surrogates. The encoded snapshot limit is 32 MiB, with explicit rejection
+rather than truncation. Version-one manifests retain their 64 KiB limit.
+
+`ArchiveClientStateStore` stages this extension in the existing private archive
+tables. It retains only bounded parser progress in the job manifest and stores
+original encoded bytes in pieces of at most 32 KiB, with at most eight pieces
+per operation. Native SQLite, WASM and D1 use the same admission logic; writes,
+progress and completion commit together in one database transaction. Invalid,
+out-of-order or changed retry pieces cannot complete a snapshot. Nonce retries
+recover immutable results. Upload writes require the originating library
+identity, while completed recovery copies remain readable after replacement.
+Snapshots expire after a day and remain excluded from personal-library exports.
+No imported SQL or new database migration is involved.
+
+Browser capture fails on unreadable or changing storage instead of claiming a
+successful empty snapshot. Application replaces only the owned keys, checks the
+result, and attempts to restore the original values on failure. It returns the
+original snapshot and both errors if rollback also fails. The caller must hold
+the origin transfer lock and retain a durable recovery copy until client
+acknowledgement. The public owner flow does **not** use this extension yet:
+exports still produce version one, and version-two replacement explicitly
+returns 501 on Node, browser and Cloudflare. The next integration must add
+bounded client-state transport, durable confirmation intent, reload recovery,
+namespace adoption, application acknowledgement and complete Undo before
+removing that gate. This foundation does not complete the M15 archive criterion.
+
 `CloudflareArchiveSnapshots` captures the personal tables,
 typed row descriptors, sequence high-water marks and text byte pieces in one
 native D1 transaction. Migration 21 stores pieces in the private

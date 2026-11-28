@@ -6,6 +6,8 @@ import { createApp, nodeServices } from './src/app.js';
 import { openDatabase } from './src/db/database.js';
 import { exportNodeArchive, inspectNodeArchive } from './src/ports/archive.js';
 import type { FastifyInstance } from 'fastify';
+import { createHash } from 'node:crypto';
+import { createBrewArchive, readBrewArchive } from '../../packages/core/src/archive.js';
 
 async function fixture(limit?: number) {
   const directory = mkdtempSync(path.join(tmpdir(), 'brew-archive-api-'));
@@ -25,9 +27,12 @@ async function fixture(limit?: number) {
   source.close();
   let app = await createApp({ database, logger: false, archiveMaxUploadBytes: limit });
   await app.ready();
-  const upload = async (headers: Record<string, string> = { origin: 'http://localhost' }) => {
+  const upload = async (
+    headers: Record<string, string> = { origin: 'http://localhost' },
+    file = bytes,
+  ) => {
     const form = new FormData();
-    form.set('file', new Blob([new Uint8Array(bytes)]), 'private-library.brew');
+    form.set('file', new Blob([new Uint8Array(file)]), 'private-library.brew');
     form.set('preferences', JSON.stringify({ theme: 'light' }));
     const request = new Request('http://localhost/api/archive/review', {
       method: 'POST',
@@ -45,6 +50,7 @@ async function fixture(limit?: number) {
       return app;
     },
     bytes,
+    database,
     upload,
     post: (url: string, payload: unknown = {}) =>
       app.inject({ method: 'POST', url, headers: { origin: 'http://localhost' }, payload }),
@@ -79,6 +85,32 @@ async function archive(response: Awaited<ReturnType<FastifyInstance['inject']>>)
   expect(response.headers['cache-control']).toBe('private, no-store');
   return inspectNodeArchive(response.rawPayload);
 }
+it('refuses format-two import before changing data until complete browser-state application and recovery is enabled', async () => {
+  const f = await fixture();
+  try {
+    const hash = {
+      sha256: async (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex'),
+    };
+    const source = await readBrewArchive(f.bytes, hash);
+    const bytes = await createBrewArchive(
+      source.database,
+      {
+        ...source.manifest,
+        clientState: { version: 1, entries: [['local', 'brew:saved-searches', '[]']] },
+      },
+      hash,
+    );
+    const response = await f.upload({ origin: 'http://localhost' }, bytes);
+    expect(response.statusCode).toBe(501);
+    expect(response.json().error).toMatch(/Client-state archive import/);
+    expect((await f.app.inject('/api/articles/42')).json().title).toBe('Previous story');
+    expect(
+      f.database.sqlite.prepare('SELECT count(*) AS n FROM __brew_archive_jobs').get(),
+    ).toEqual({ n: 0 });
+  } finally {
+    await f.close();
+  }
+});
 it('exports, reviews, confirms and reopens the actual Node API graph, then restores it with durable Undo after restart', async () => {
   const f = await fixture();
   try {

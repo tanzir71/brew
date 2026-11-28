@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import {
+  ArchiveError,
   createBrewArchive,
   readBrewArchive,
   type ArchiveMetadata,
@@ -153,6 +154,11 @@ export function importNodeArchive(
   database: BrewDatabase,
   inspected: Awaited<ReturnType<typeof inspectNodeArchive>>,
 ) {
+  if (inspected.manifest.version !== 1)
+    throw new ArchiveError(
+      501,
+      'Client-state archive import is not enabled yet. Keep this file until the complete client-state workflow is available.',
+    );
   withArchiveWrite(database.sqlite, () =>
     replaceArchiveRows(nativeArchiveSql(database.sqlite), inspected.rows, true),
   );

@@ -37,6 +37,11 @@ export class BrowserArchiveOwner implements ArchiveApiPort {
     if (bytes.length > this.maxUploadBytes)
       throw new ArchiveError(413, 'This archive exceeds this browser’s upload limit.');
     const imported = await inspectBrowserArchive(bytes);
+    if (imported.manifest.version !== 1)
+      throw new ArchiveError(
+        501,
+        'Client-state archive import is not enabled yet. Keep this file and use an updated Brew instance when the workflow is available.',
+      );
     return this.database().archiveOperation<Awaited<ReturnType<ArchiveApiPort['review']>>>({
       kind: 'review',
       rows: imported.rows,

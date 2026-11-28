@@ -72,6 +72,11 @@ export class NodeArchiveOwner implements ArchiveApiPort {
         'This archive exceeds the upload limit configured for this instance.',
       );
     const imported = await inspectNodeArchive(bytes);
+    if (imported.manifest.version !== 1)
+      throw new ArchiveError(
+        501,
+        'Client-state archive import is not enabled yet. Keep this file and use an updated Brew instance when the workflow is available.',
+      );
     return this.use((_database, journal) =>
       journal.review(imported.rows, imported.manifest, preferences),
     );

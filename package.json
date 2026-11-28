@@ -36,6 +36,7 @@
     "browser:app:verify": "node scripts/verify-browser-app.mjs",
     "browser:verify": "node scripts/verify-browser-build.mjs && node scripts/verify-browser-fetching.mjs && node scripts/verify-browser-archives.mjs",
     "browser:archive:verify": "node scripts/verify-browser-archives.mjs",
+    "browser:client-state:verify": "node scripts/verify-client-state.mjs",
     "cloudflare:archive:verify": "node scripts/verify-cloudflare-archives.mjs",
     "deploy": "node scripts/deploy-cloudflare-button.mjs"
   },

@@ -10,6 +10,12 @@ import { exportNodeArchive, inspectNodeArchive } from '../node/src/ports/archive
 import { CloudflareStorage } from './src/storage.js';
 import type { ArchiveReceipt, ArchiveReview } from '../../packages/core/src/archive.js';
 import type { ArchiveUpload } from '../../packages/core/src/archive-transfer.js';
+import { archiveCellBytes } from '../../packages/core/src/archive-transfer.js';
+import {
+  encodeClientState,
+  decodeClientState,
+} from '../../packages/core/src/archive-client-state.js';
+import type { ClientStateSnapshot } from '../../packages/db/src/archive-client-state.js';
 
 let runtime: Miniflare, database: D1Database, stamp: number;
 let incoming: Awaited<ReturnType<typeof inspectNodeArchive>>, upload: ArchiveUpload;
@@ -17,7 +23,11 @@ const id = () => crypto.randomUUID().replaceAll('-', '');
 async function call<T = unknown>(method: string, ...args: unknown[]): Promise<T> {
   const response = await runtime.dispatchFetch('https://archive.test/', {
     method: 'POST',
-    body: JSON.stringify({ kind: 'journal.' + method, args, stamp }),
+    body: JSON.stringify({
+      kind: method.startsWith('client.') ? method : 'journal.' + method,
+      args,
+      stamp,
+    }),
   });
   const result = (await response.json()) as { value: T; error?: string; status?: number };
   if (!response.ok) throw Object.assign(new Error(result.error), { status: result.status });
@@ -109,6 +119,127 @@ beforeEach(async () => {
   ]);
 });
 afterAll(() => runtime.dispose());
+
+function statePieces(bytes: Uint8Array) {
+  const pieces: string[] = [];
+  for (let offset = 0; offset < bytes.length; offset += archiveCellBytes)
+    pieces.push(Buffer.from(bytes.subarray(offset, offset + archiveCellBytes)).toString('hex'));
+  return pieces;
+}
+it('admits full browser state larger than a D1 cell in bounded native batches and recovers concurrent retries without truncation', async () => {
+  const state = {
+    version: 1 as const,
+    entries: [['local', 'brew:saved-searches', '"'.repeat(1100000) + '\0λ😀\ud800']] as [
+      'local',
+      string,
+      string,
+    ][],
+  };
+  const bytes = encodeClientState(state),
+    pieces = statePieces(bytes),
+    nonce = id();
+  expect(bytes.length).toBeGreaterThan(2 * 1024 * 1024);
+  const input = { bytes: bytes.length, entries: 1, recovery: false };
+  const beginnings = await Promise.all([
+    call('client.begin', nonce, input),
+    call('client.begin', nonce, input),
+  ]);
+  expect(beginnings[0]).toEqual(beginnings[1]);
+  const first = await Promise.all([
+    call('client.put', nonce, 0, pieces.slice(0, 8)),
+    call('client.put', nonce, 0, pieces.slice(0, 8)),
+  ]);
+  expect(first[0]).toEqual(first[1]);
+  for (let start = 8; start < pieces.length; start += 8)
+    await call('client.put', nonce, start, pieces.slice(start, start + 8));
+  expect(await call('client.status', nonce)).toMatchObject({
+    ready: true,
+    nextPart: pieces.length,
+  });
+  const actual: string[] = [];
+  for (let start = 0; start < pieces.length; start += 8) {
+    const page = await call<ClientStateSnapshot & { pieces: { part: number; hex: string }[] }>(
+      'client.page',
+      nonce,
+      start,
+    );
+    expect(page.pieces.length).toBeLessThanOrEqual(8);
+    actual.push(...page.pieces.map((piece) => piece.hex));
+  }
+  expect(decodeClientState(Buffer.from(actual.join(''), 'hex'))).toEqual(state);
+  expect(
+    await database
+      .prepare('SELECT max(length(data)) AS maximum FROM __brew_archive_cells WHERE job_id=?')
+      .bind(nonce)
+      .first(),
+  ).toEqual({ maximum: archiveCellBytes });
+  expect(await database.prepare('SELECT title FROM articles').first()).toEqual({
+    title: 'Previous letter',
+  });
+  await expect(
+    call('client.put', nonce, 0, [pieces[0]!.replace('5c22', '5c2f'), ...pieces.slice(1, 8)]),
+  ).rejects.toMatchObject({ status: 409 });
+});
+it('rolls native D1 browser-state pieces and admission progress back together after late failure, rejects malformed state, and preserves completed recovery across rotation', async () => {
+  const bytes = encodeClientState(
+      { version: 1, entries: [['session', 'brew:saved-search-undo', '{"search":"undo"}']] },
+      true,
+    ),
+    nonce = id();
+  const pieces = statePieces(bytes);
+  await call('client.begin', nonce, { bytes: bytes.length, entries: 1, recovery: true });
+  await database
+    .prepare(
+      "CREATE TRIGGER reject_archive BEFORE UPDATE ON __brew_archive_jobs BEGIN SELECT RAISE(ABORT,'late state failure'); END",
+    )
+    .run();
+  await expect(call('client.put', nonce, 0, pieces)).rejects.toThrow(/late state failure/);
+  expect(
+    await database
+      .prepare('SELECT count(*) AS n FROM __brew_archive_cells WHERE job_id=?')
+      .bind(nonce)
+      .first(),
+  ).toEqual({ n: 0 });
+  expect(await call('client.status', nonce)).toMatchObject({ ready: false, nextPart: 0 });
+  await database.prepare('DROP TRIGGER reject_archive').run();
+  await call('client.put', nonce, 0, pieces);
+  await database.prepare('UPDATE __brew_library_identity SET epoch=? WHERE id=1').bind(id()).run();
+  const page = await call<{ pieces: { hex: string }[] }>('client.page', nonce);
+  expect(decodeClientState(Buffer.from(page.pieces[0]!.hex, 'hex'), true).entries[0]![0]).toBe(
+    'session',
+  );
+  for (const recovery of [false, true]) {
+    const data = new TextEncoder().encode('{"version":1,"entries":[["local","cookie","secret"]]}'),
+      bad = id();
+    await call('client.begin', bad, { bytes: data.length, entries: 1, recovery });
+    await expect(call('client.put', bad, 0, statePieces(data))).rejects.toMatchObject({
+      status: 400,
+    });
+    expect(await call('client.status', bad)).toMatchObject({ ready: false, nextPart: 0 });
+  }
+  const old = id();
+  await call('client.begin', old, { bytes: bytes.length, entries: 1, recovery: true });
+  await database.prepare('UPDATE __brew_library_identity SET epoch=? WHERE id=1').bind(id()).run();
+  await expect(call('client.put', old, 0, pieces)).rejects.toMatchObject({ status: 409 });
+  stamp += 86_400_000;
+  await expect(call('client.page', nonce)).rejects.toMatchObject({ status: 410 });
+});
+
+it('rejects format-two import until the complete client-state owner workflow is enabled', async () => {
+  const nonce = id();
+  await expect(
+    call('begin', nonce, {
+      ...upload,
+      manifest: { ...upload.manifest, version: 2, clientState: { version: 1, entries: [] } },
+    }),
+  ).rejects.toMatchObject({ status: 501 });
+  expect(await database.prepare('SELECT count(*) AS n FROM __brew_archive_jobs').first()).toEqual({
+    n: 0,
+  });
+  expect(await database.prepare('SELECT title FROM articles').first()).toEqual({
+    title: 'Previous letter',
+  });
+});
 
 it('stages a real archive, reviews without replacing, confirms once, reopens receipts and conditionally undoes', async () => {
   const staged = await stage();

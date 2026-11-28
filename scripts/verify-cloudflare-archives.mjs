@@ -205,6 +205,10 @@ try {
     const beforeEpoch = (await env.DB.prepare('SELECT epoch FROM __brew_library_identity').first())
       .epoch;
     const browser = await { chromium, firefox }[name].launch(browserLaunchOptions(name));
+    let page;
+    const errors = [],
+      consoleErrors = [],
+      requestFailures = [];
     try {
       const context = await browser.newContext({
         viewport: { width: 1440, height: 1000 },
@@ -215,13 +219,37 @@ try {
         if (['http:', 'https:'].includes(url.protocol) && url.origin !== origin)
           failures.push('Unexpected browser request: ' + url.origin + url.pathname);
       });
-      const page = await context.newPage();
+      page = await context.newPage();
       await page.clock.setFixedTime(new Date(stamp));
-      const errors = [];
       page.on('pageerror', (error) => errors.push(String(error)));
+      page.on('console', (message) => {
+        if (message.type() === 'error') consoleErrors.push(message.text());
+      });
+      page.on('requestfailed', (request) =>
+        requestFailures.push({ url: request.url(), failure: request.failure() }),
+      );
       await page.goto(origin + '/settings/runs');
       const exported = page.getByRole('button', { name: 'Export .brew file', exact: true });
       await expect(exported).toBeEnabled();
+      await page.evaluate(() => {
+        window.__archiveExportEvents = [];
+        for (const type of ['pointerdown', 'pointerup', 'click'])
+          document.addEventListener(
+            type,
+            (event) => {
+              const button = event.target?.closest?.('button');
+              if (button)
+                window.__archiveExportEvents.push({
+                  type,
+                  text: button.textContent,
+                  disabled: button.disabled,
+                  fonts: document.fonts.status,
+                  rect: button.getBoundingClientRect().toJSON(),
+                });
+            },
+            true,
+          );
+      });
       const [download] = await Promise.all([page.waitForEvent('download'), exported.click()]);
       const exportPath = path.join(output, name + '-export.brew');
       await download.saveAs(exportPath);
@@ -411,6 +439,36 @@ try {
       };
       reports.push(report);
       console.log(JSON.stringify(report));
+    } catch (error) {
+      failures.push(name + ': ' + String(error));
+      if (page) {
+        const captured = await Promise.allSettled([
+          page.screenshot({ path: path.join(output, name + '-failure.png'), fullPage: true }),
+          (async () => {
+            const state = await page.evaluate(() => ({
+              url: window.location.href,
+              fonts: document.fonts.status,
+              events: window.__archiveExportEvents,
+              alerts: [...document.querySelectorAll('[role="alert"]')].map(
+                (node) => node.textContent,
+              ),
+              transfer: document.querySelector('#library-transfer')?.textContent,
+            }));
+            await writeFile(
+              path.join(output, name + '-failure.json'),
+              JSON.stringify(
+                { error: String(error), errors, consoleErrors, requestFailures, state },
+                null,
+                2,
+              ),
+            );
+          })(),
+        ]);
+        for (const capture of captured)
+          if (capture.status === 'rejected')
+            failures.push('Failure capture: ' + String(capture.reason));
+      }
+      throw error;
     } finally {
       await browser.close();
     }
