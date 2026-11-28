@@ -220,3 +220,37 @@ intent. If another replacement supersedes adoption, returning to the choice
 restores the saved before image and retains the old association. Recovery copies
 are retained locally and explicitly downloadable, not exported with a library.
 No new server table, migration, account or shared-profile acknowledgement is used.
+
+### Abandoning obsolete or rejected recovery
+
+`GET /api/archive/client-state/identity` is an owner-only, private/no-store control
+read with an empty JSON body and the current `X-Brew-Library-Epoch` header. Like
+other archive-control reads, it reports current identity without upgrading an old
+mounted view. It avoids building a full receipt or comparing personal rows just
+to check identity. It uses the existing owner boundary on every target, including
+Cloudflare, whose public health check deliberately does not open a library.
+
+Before preparing a saved operation or applying its receipt, compare its namespace
+to this control read. A completed receipt from a retired namespace cannot apply
+old browser data. The user can retire the stale local intent with its current
+browser values unchanged, then make the usual profile-data choice. If retention
+already removed the receipt, a retained intent/profile epoch can still establish
+that its namespace retired. Restart-required receipts remain gated; do not treat
+an activation failure as a newer successful transfer. Missing current-namespace
+receipts do not authorize blindly dropping an intent.
+
+Cancellation of an uncommitted Undo proof requires a complete import and excludes
+its linked before/incoming/after/acknowledgement references. It also works before
+client acknowledgement and against a complete import in a retired namespace.
+The proof tombstone, its compare-and-set guard and byte-piece deletion commit
+atomically; a missing/partial proof is invalidated too. A committed Undo remains
+uncancellable. Cloudflare retains the current invocation's namespace fence while
+comparing the old parent job's exact state/epoch/manifest. No personal row, shared
+receipt or library identity is replaced by proof cancellation.
+
+When a newer personal-row write rejects pre-acknowledgement Undo, cancelling its
+proof returns the local intent to confirmation/application of the same durable
+receipt. Its idempotent confirmation does not write imported SQL again. Apply and
+acknowledge browser data while preserving the newer SQL. A cancelled review whose
+status returns 404 can still retry its idempotent DELETE after a lost response;
+the cancelled parent nonce prevents its old confirmation from reviving.

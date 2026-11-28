@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -6,7 +6,12 @@ import path from 'node:path';
 import { createApp } from '../../targets/node/src/app';
 import { openDatabase } from '../../targets/node/src/db/database';
 import { exportNodeArchive, inspectNodeArchive } from '../../targets/node/src/ports/archive';
-import type { ArchiveClientState } from '../../packages/core/src/archive-client-state';
+import {
+  stageClientState,
+  type ArchiveClientState,
+  type ClientStatePort,
+} from '../../packages/core/src/archive-client-state';
+import type { ArchiveReceipt, ArchiveReview } from '../../packages/core/src/archive';
 
 async function instance(clientState?: ArchiveClientState) {
   const directory = await mkdtemp(path.join(tmpdir(), 'brew-archive-ui-'));
@@ -78,6 +83,357 @@ async function instance(clientState?: ArchiveClientState) {
     },
   };
 }
+async function replaceThroughOwnerApi(
+  page: Page,
+  origin: string,
+  buffer: Buffer,
+  state: ArchiveClientState,
+) {
+  let epoch = (await page.request.get(origin + '/api/archive/client-state/identity')).headers()[
+    'x-brew-library-epoch'
+  ]!;
+  const headers = () => ({ origin, 'x-brew-library-epoch': epoch });
+  const request = async (url: string, data?: unknown) => {
+    const response =
+      data === undefined
+        ? await page.request.get(origin + url, { headers: headers() })
+        : await page.request.post(origin + url, { headers: headers(), data });
+    expect(response.status()).toBe(200);
+    return response.json();
+  };
+  const port: ClientStatePort = {
+    begin: (id, metadata) => request('/api/archive/client-state/' + id, metadata),
+    put: async (id, start, pieces) => {
+      const response = await page.request.put(origin + '/api/archive/client-state/' + id, {
+        headers: headers(),
+        data: { start, pieces },
+      });
+      expect(response.status()).toBe(200);
+      return response.json();
+    },
+    status: (id) => request('/api/archive/client-state/' + id),
+    page: (id, start = 0, limit = 8) =>
+      request(`/api/archive/client-state/${id}/pieces?start=${start}&limit=${limit}`),
+  };
+  const uploaded = await page.request.post(origin + '/api/archive/review', {
+    headers: headers(),
+    multipart: {
+      clientProtocol: '1',
+      file: { name: 'next.brew', mimeType: 'application/vnd.brew+zip', buffer },
+    },
+  });
+  expect(uploaded.status()).toBe(200);
+  const review = (await uploaded.json()) as ArchiveReview;
+  const before = await stageClientState(
+    port,
+    crypto.randomUUID().replaceAll('-', ''),
+    { version: 1, entries: [] },
+    true,
+  );
+  const receipt = (await request(`/api/archive/${review.id}/confirm`, {
+    confirm: true,
+    client: { before },
+  })) as ArchiveReceipt;
+  epoch = receipt.clientState!.epoch;
+  const applied = await stageClientState(
+    port,
+    crypto.randomUUID().replaceAll('-', ''),
+    state,
+    true,
+  );
+  await request(`/api/archive/${review.id}/acknowledge`, { applied });
+  const changed = await page.request.patch(origin + '/api/articles/42', {
+    headers: headers(),
+    data: { read: true },
+  });
+  expect(changed.status()).toBe(200);
+  return receipt;
+}
+for (const action of ['confirm', 'undo'] as const)
+  test(`an obsolete ${action} recovery preserves browser data and cannot replace a newer library`, async ({
+    page,
+  }) => {
+    const incoming: ArchiveClientState = {
+      version: 1,
+      entries: [
+        ['local', 'brew:saved-searches', '[{"id":"incoming","name":"Incoming","query":"after"}]'],
+        ['local', 'brew:theme', 'dark'],
+      ],
+    };
+    const f = await instance(incoming);
+    try {
+      await page.goto(f.origin + '/settings/runs');
+      await expect(page.getByRole('button', { name: 'Import', exact: true })).toBeEnabled();
+      await page.evaluate(() => {
+        localStorage.setItem(
+          'brew:saved-searches',
+          '[{"id":"before","name":"Before","query":"private before"}]',
+        );
+        localStorage.setItem('brew:theme', 'light');
+      });
+      await page.getByRole('button', { name: 'Import', exact: true }).click();
+      await page.getByLabel('Brew archive', { exact: true }).setInputFiles({
+        name: 'first.brew',
+        mimeType: 'application/vnd.brew+zip',
+        buffer: f.bytes,
+      });
+      await expect(page.getByRole('table', { name: 'Library replacement review' })).toBeVisible();
+      await page.evaluate((action) => {
+        const delegate = window.fetch.bind(window);
+        window.fetch = async (input, init) => {
+          const url = input instanceof Request ? input.url : String(input);
+          if (action === 'undo' && /\/api\/archive\/[^/]+\/undo$/.test(url)) {
+            sessionStorage.setItem('paused-old-transfer', 'yes');
+            return new Promise<Response>(() => {});
+          }
+          const response = await delegate(input, init);
+          if (action === 'confirm' && /\/api\/archive\/[^/]+\/confirm$/.test(url)) {
+            sessionStorage.setItem('paused-old-transfer', 'yes');
+            return new Promise<Response>(() => {});
+          }
+          return response;
+        };
+      }, action);
+      await page.getByRole('button', { name: 'Replace my library', exact: true }).click();
+      if (action === 'undo') {
+        await expect(page.getByRole('button', { name: 'Undo import', exact: true })).toBeVisible();
+        // Confirmation reloaded the document; install the Undo pause in this current view.
+        await page.evaluate(() => {
+          const delegate = window.fetch.bind(window);
+          window.fetch = async (input, init) => {
+            const url = input instanceof Request ? input.url : String(input);
+            if (/\/api\/archive\/[^/]+\/undo$/.test(url)) {
+              sessionStorage.setItem('paused-old-transfer', 'yes');
+              return new Promise<Response>(() => {});
+            }
+            return delegate(input, init);
+          };
+        });
+        await page.getByRole('button', { name: 'Undo import', exact: true }).click();
+      }
+      await page.waitForFunction(() => sessionStorage.getItem('paused-old-transfer') === 'yes');
+      const intent = (await page.evaluate(() =>
+        JSON.parse(localStorage.getItem('brew:client-transfer')!),
+      )) as { id: string; before?: string; incoming?: string; current?: string };
+      const raw = await page.evaluate(() => [
+        localStorage.getItem('brew:saved-searches'),
+        localStorage.getItem('brew:theme'),
+      ]);
+      const newer = await replaceThroughOwnerApi(page, f.origin, f.bytes, incoming);
+      if (action === 'undo') {
+        // Retention cleanup can remove the old receipt while its originating tab is still open.
+        const cleanup = openDatabase(f.filename);
+        try {
+          cleanup.sqlite.prepare('DELETE FROM __brew_archive_jobs WHERE id=?').run(intent.id);
+        } finally {
+          cleanup.close();
+        }
+      }
+      await page.reload();
+      await expect(page.getByRole('alert')).toContainText('library state changed');
+      expect(
+        await page.evaluate(() => [
+          localStorage.getItem('brew:saved-searches'),
+          localStorage.getItem('brew:theme'),
+        ]),
+      ).toEqual(raw);
+      await expect(page.getByRole('button', { name: 'Import', exact: true })).toHaveCount(0);
+      await page.getByRole('button', { name: 'Open current library', exact: true }).click();
+      await expect(
+        page.getByRole('heading', { name: 'This library has changed', exact: true }),
+      ).toBeVisible();
+      expect(await page.evaluate(() => localStorage.getItem('brew:client-transfer'))).toBeNull();
+      expect(
+        await page.evaluate(() => [
+          localStorage.getItem('brew:saved-searches'),
+          localStorage.getItem('brew:theme'),
+        ]),
+      ).toEqual(raw);
+      const late = await page.request.post(`${f.origin}/api/archive/${intent.id}/${action}`, {
+        headers: { origin: f.origin },
+        data:
+          action === 'undo'
+            ? { currentClientState: intent.current }
+            : { confirm: true, client: { before: intent.before, incoming: intent.incoming } },
+      });
+      expect(late.status()).toBe(action === 'undo' ? 404 : 200);
+      expect(await (await page.request.get(f.origin + '/api/articles/42')).json()).toMatchObject({
+        title: 'Imported story',
+        readAt: expect.any(String),
+      });
+      expect(
+        (await (await page.request.get(`${f.origin}/api/archive/${newer.id}`)).json()).clientState
+          .pending,
+      ).toBe(false);
+      await page.getByRole('button', { name: 'Keep my display preferences', exact: true }).click();
+      await expect(page.getByRole('button', { name: 'Import', exact: true })).toBeEnabled();
+      expect(await (await page.request.get(f.origin + '/api/articles/42')).json()).toMatchObject({
+        title: 'Imported story',
+        readAt: expect.any(String),
+      });
+    } finally {
+      await f.close();
+    }
+  });
+test('a rejected pre-acknowledgement Undo returns to client application while retaining newer SQL', async ({
+  page,
+}) => {
+  const incoming: ArchiveClientState = {
+    version: 1,
+    entries: [
+      ['local', 'brew:saved-searches', '[{"id":"incoming","name":"Incoming","query":"after"}]'],
+      ['local', 'brew:theme', 'dark'],
+    ],
+  };
+  const f = await instance(incoming);
+  try {
+    await page.addInitScript(() => {
+      const write = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (
+          this === localStorage &&
+          key === 'brew:saved-searches' &&
+          sessionStorage.getItem('fail-application') === 'yes'
+        ) {
+          write.call(sessionStorage, 'fail-application', 'consumed');
+          throw new DOMException('Injected application failure', 'QuotaExceededError');
+        }
+        return write.call(this, key, value);
+      };
+    });
+    await page.goto(f.origin + '/settings/runs');
+    await expect(page.getByRole('button', { name: 'Import', exact: true })).toBeEnabled();
+    await page.evaluate(() => {
+      localStorage.setItem(
+        'brew:saved-searches',
+        '[{"id":"before","name":"Before","query":"previous"}]',
+      );
+      localStorage.setItem('brew:theme', 'light');
+    });
+    await page.getByRole('button', { name: 'Import', exact: true }).click();
+    await page.getByLabel('Brew archive', { exact: true }).setInputFiles({
+      name: 'incoming.brew',
+      mimeType: 'application/vnd.brew+zip',
+      buffer: f.bytes,
+    });
+    await expect(page.getByRole('table', { name: 'Library replacement review' })).toBeVisible();
+    await page.evaluate(() => sessionStorage.setItem('fail-application', 'yes'));
+    await page.getByRole('button', { name: 'Replace my library', exact: true }).click();
+    await expect(page.getByRole('alert')).toContainText('previous browser data was restored');
+    const pendingIntent = (await page.evaluate(() =>
+      JSON.parse(localStorage.getItem('brew:client-transfer')!),
+    )) as { id: string };
+    await page.route(`${f.origin}/api/archive/${pendingIntent.id}`, async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({
+        response,
+        json: { ...(await response.json()), restartRequired: true },
+      });
+    });
+    await page.getByRole('button', { name: 'Retry recovery', exact: true }).click();
+    await expect(page.getByRole('alert')).toContainText('could not reopen');
+    await expect(
+      page.getByRole('button', { name: 'Open current library', exact: true }),
+    ).toHaveCount(0);
+    expect(await page.evaluate(() => localStorage.getItem('brew:client-transfer'))).not.toBeNull();
+    await page.unroute(`${f.origin}/api/archive/${pendingIntent.id}`);
+    const epoch = (
+      await page.request.get(f.origin + '/api/archive/client-state/identity')
+    ).headers()['x-brew-library-epoch']!;
+    expect(
+      (
+        await page.request.patch(f.origin + '/api/articles/42', {
+          headers: { origin: f.origin, 'x-brew-library-epoch': epoch },
+          data: { read: true },
+        })
+      ).status(),
+    ).toBe(200);
+    await page.getByRole('button', { name: 'Undo import', exact: true }).click();
+    await expect(page.getByRole('alert')).toContainText('library changed after import');
+    const intent = (await page.evaluate(() =>
+      JSON.parse(localStorage.getItem('brew:client-transfer')!),
+    )) as { id: string; current: string };
+    await page.getByRole('button', { name: 'Keep current library', exact: true }).click();
+    const result = page.getByRole('region', { name: 'Library transfer result', exact: true });
+    await expect(result).toContainText('Library imported.');
+    expect(await page.evaluate(() => localStorage.getItem('brew:saved-searches'))).toBe(
+      incoming.entries[0]![2],
+    );
+    expect(await page.evaluate(() => localStorage.getItem('brew:client-transfer'))).toBeNull();
+    expect(await (await page.request.get(f.origin + '/api/articles/42')).json()).toMatchObject({
+      title: 'Imported story',
+      readAt: expect.any(String),
+    });
+    await expect(result.getByRole('button', { name: 'Undo import', exact: true })).toHaveCount(0);
+    const late = await page.request.post(`${f.origin}/api/archive/${intent.id}/undo`, {
+      headers: { origin: f.origin },
+      data: { currentClientState: intent.current },
+    });
+    expect(late.status()).toBe(409);
+  } finally {
+    await f.close();
+  }
+});
+
+test('a lost review-cancellation response can be retried without reviving its old confirmation', async ({
+  page,
+}) => {
+  const f = await instance({ version: 1, entries: [['local', 'brew:theme', 'dark']] });
+  try {
+    await page.goto(f.origin + '/settings/runs');
+    await page.getByRole('button', { name: 'Import', exact: true }).click();
+    await page
+      .getByLabel('Brew archive', { exact: true })
+      .setInputFiles({
+        name: 'cancel.brew',
+        mimeType: 'application/vnd.brew+zip',
+        buffer: f.bytes,
+      });
+    await expect(page.getByRole('table', { name: 'Library replacement review' })).toBeVisible();
+    expect(
+      (await page.request.patch(f.origin + '/api/articles/42', { data: { read: true } })).status(),
+    ).toBe(200);
+    await page.getByRole('button', { name: 'Replace my library', exact: true }).click();
+    await expect(page.getByRole('alert')).toContainText('library changed after this review');
+    const intent = (await page.evaluate(() =>
+      JSON.parse(localStorage.getItem('brew:client-transfer')!),
+    )) as { id: string; before: string; incoming: string };
+    let cancellations = 0;
+    await page.route(`${f.origin}/api/archive/${intent.id}`, async (route) => {
+      if (route.request().method() === 'DELETE' && cancellations++ === 0) {
+        const result = await route.fetch();
+        expect(result.status()).toBe(200);
+        await route.abort('failed');
+      } else await route.continue();
+    });
+    const cancellationFailed = page.waitForEvent('requestfailed', {
+      predicate: (request) =>
+        request.method() === 'DELETE' && request.url() === `${f.origin}/api/archive/${intent.id}`,
+    });
+    await page.getByRole('button', { name: 'Cancel import', exact: true }).click();
+    await cancellationFailed;
+    await expect(page.getByRole('alert')).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem('brew:client-transfer'))).not.toBeNull();
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Cancel import', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Cancel import', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Import', exact: true })).toBeEnabled();
+    expect(await page.evaluate(() => localStorage.getItem('brew:client-transfer'))).toBeNull();
+    expect(cancellations).toBe(2);
+    const late = await page.request.post(`${f.origin}/api/archive/${intent.id}/confirm`, {
+      headers: { origin: f.origin },
+      data: { confirm: true, client: { before: intent.before, incoming: intent.incoming } },
+    });
+    expect(late.status()).toBe(404);
+    expect(await (await page.request.get(f.origin + '/api/articles/42')).json()).toMatchObject({
+      title: 'Previous story',
+      readAt: expect.any(String),
+    });
+  } finally {
+    await f.close();
+  }
+});
+
 for (const choice of ['imported', 'preferences'] as const)
   test(`a separate profile adopts ${choice} browser data without stale IDs or losing its recovery copy`, async ({
     page,

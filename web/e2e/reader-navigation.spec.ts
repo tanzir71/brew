@@ -191,6 +191,9 @@ test('navigates Today, All, Starred, folders, and feeds from the sidebar', async
   )
     await page.locator('summary[aria-label="Reader options"]').click();
   await page.getByLabel('Open articles').selectOption('pane');
+  await expect(
+    page.getByRole('region', { name: 'Reader preferences result', exact: true }),
+  ).toContainText('Article opening mode saved in this browser.');
   expect(await page.evaluate(() => localStorage.getItem('brew:article-open-mode'))).toBe('pane');
   await page
     .getByTestId('virtual-article-list')

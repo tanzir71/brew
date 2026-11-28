@@ -14,6 +14,8 @@ import {
   archivePost,
   archiveRequest,
   ArchiveClientRequestError,
+  currentArchiveEpoch,
+  ObsoleteClientTransferError,
 } from './client';
 import {
   clientNonce,
@@ -172,6 +174,24 @@ async function mutateReceipt(
     throw error;
   }
 }
+async function recoveryReceipt(intent: ClientTransferIntent, allowMissing = false) {
+  try {
+    const receipt = await archiveRequest<ArchiveReceipt | null>(`${intent.base}/${intent.id}`);
+    if (receipt?.restartRequired)
+      throw new Error(
+        'The library changed, but Brew could not reopen it. Retry after restarting Brew, or undo this import.',
+      );
+    return receipt;
+  } catch (error) {
+    if (error instanceof ArchiveClientRequestError && error.status === 404) {
+      const expected = intent.epoch ?? readClientLibrary();
+      if (expected && expected !== (await currentArchiveEpoch()))
+        throw new ObsoleteClientTransferError();
+      if (allowMissing) return null;
+    }
+    throw error;
+  }
+}
 async function recover() {
   let intent = readClientIntent();
   if (!intent) return;
@@ -186,6 +206,9 @@ async function recover() {
     finish();
     return;
   }
+  const saved = await recoveryReceipt(intent);
+  if (saved?.clientState && saved.clientState.epoch !== (await currentArchiveEpoch()))
+    throw new ObsoleteClientTransferError();
   intent = await prepare(intent);
   const receipt = await mutateReceipt(
     intent,
@@ -202,6 +225,8 @@ async function recover() {
     throw new Error(
       'This Brew version cannot restore the complete browser data. Keep recovery open and use an updated version.',
     );
+  if (receipt.clientState.epoch !== (await currentArchiveEpoch()))
+    throw new ObsoleteClientTransferError();
   if (intent.kind === 'confirm' && receipt.status === 'undone') {
     intent = {
       ...intent,
@@ -335,6 +360,7 @@ export function confirmWithClientState(base: ClientTransferIntent['base'], revie
       id: review.id,
       kind: 'confirm',
       tab: transferTab(),
+      epoch: readClientLibrary() ?? undefined,
       before: clientNonce(),
       incoming: review.client.incoming ?? clientNonce(),
       legacyPreferences: review.client.incoming ? undefined : (review.client.preferences ?? {}),
@@ -351,6 +377,7 @@ export function undoWithClientState(base: ClientTransferIntent['base'], id: stri
       id,
       kind: 'undo',
       tab: transferTab(),
+      epoch: readClientLibrary() ?? undefined,
       current: clientNonce(),
     });
     await recover();
@@ -399,11 +426,46 @@ export function cancelClientTransfer() {
       finish();
       return;
     }
-    // A successful transactional cancellation prevents an in-flight confirmation from later committing.
+    let original: ArchiveReceipt | null;
+    try {
+      original = await recoveryReceipt(intent, true);
+    } catch (error) {
+      if (!(error instanceof ObsoleteClientTransferError)) throw error;
+      finish();
+      return;
+    }
+    if (original?.clientState && original.clientState.epoch !== (await currentArchiveEpoch())) {
+      // This immutable namespace can never become current again; its delayed writes are fenced.
+      finish();
+      return;
+    }
+    // A successful transactional cancellation prevents an in-flight operation from later committing.
     await archiveRequest(
       `${intent.base}/${intent.id}${intent.kind === 'undo' ? '?currentClientState=' + intent.current : ''}`,
       { method: 'DELETE' },
     );
+    if (intent.kind === 'undo') {
+      const receipt = await archiveRequest<ArchiveReceipt | null>(`${intent.base}/${intent.id}`);
+      if (
+        receipt?.clientState?.pending &&
+        receipt.clientState.epoch === (await currentArchiveEpoch())
+      ) {
+        // Cancel only this Undo proof, then finish the already-committed import without replacing SQL again.
+        saveClientIntent({
+          version: 1,
+          base: intent.base,
+          id: intent.id,
+          kind: 'confirm',
+          tab: transferTab(),
+          before: receipt.clientState.before,
+          incoming: receipt.clientState.incoming,
+          requested: true,
+          epoch: receipt.clientState.epoch,
+        });
+        await recover();
+        return;
+      }
+    }
     finish();
   });
 }

@@ -328,6 +328,118 @@ it('binds complete browser state in real D1, starts Undo only after acknowledgem
   });
 }, 15000);
 
+it('cancels a pending Undo proof atomically and acknowledges client data without replacing a newer D1 write', async () => {
+  const state = {
+    version: 1 as const,
+    entries: [['local', 'brew:theme', 'dark']] as ['local', string, string][],
+  };
+  const before = {
+    version: 1 as const,
+    entries: [
+      ['local', 'brew:theme', 'light'],
+      ['session', 'brew:saved-search-undo', 'before'],
+    ] as ['local' | 'session', string, string][],
+  };
+  const incomingRef = await stageClientState(clientPort, id(), state),
+    beforeRef = await stageClientState(clientPort, id(), before, true),
+    nonce = id();
+  await call(
+    'stage',
+    nonce,
+    {
+      ...upload,
+      manifest: { ...upload.manifest, version: 2 },
+      clientProtocol: 1,
+      clientState: incomingRef,
+    },
+    incoming.rows,
+  );
+  await call('review', nonce);
+  const pending = await call<ArchiveReceipt>('confirm', nonce, true, { before: beforeRef });
+  const proof = await stageClientState(clientPort, id(), before, true);
+  await database.prepare("UPDATE articles SET title='Newer write' WHERE id=42").run();
+  await expect(call('undo', nonce, proof)).rejects.toMatchObject({ status: 409 });
+  await expect(call('cancel', nonce, beforeRef)).rejects.toMatchObject({ status: 409 });
+  await database
+    .prepare(
+      "CREATE TRIGGER reject_cancel BEFORE UPDATE ON __brew_archive_jobs BEGIN SELECT RAISE(ABORT,'late proof cancellation failure'); END",
+    )
+    .run();
+  try {
+    await expect(call('cancel', nonce, proof)).rejects.toThrow(/late proof cancellation failure/);
+    expect(await readClientState(clientPort, proof, true)).toEqual(before);
+  } finally {
+    await database.prepare('DROP TRIGGER reject_cancel').run();
+  }
+  await call('cancel', nonce, proof);
+  await call('cancel', nonce, proof);
+  await expect(stageClientState(clientPort, proof, before, true)).rejects.toMatchObject({
+    status: 409,
+  });
+  const replay = await call<ArchiveReceipt>('confirm', nonce, true, { before: beforeRef });
+  expect(replay.clientState).toEqual(pending.clientState);
+  const applied = await stageClientState(clientPort, id(), state, true);
+  expect((await call<ArchiveReceipt>('acknowledge', nonce, applied)).clientState?.pending).toBe(
+    false,
+  );
+  expect(await database.prepare('SELECT title FROM articles WHERE id=42').first()).toEqual({
+    title: 'Newer write',
+  });
+  await database.prepare("UPDATE articles SET title='Imported letter' WHERE id=42").run();
+  expect((await call<ArchiveReceipt>('status', nonce)).canUndo).toBe(true);
+  await expect(call('undo', nonce, proof)).rejects.toMatchObject({ status: 409 });
+  expect(await database.prepare('SELECT title FROM articles WHERE id=42').first()).toEqual({
+    title: 'Imported letter',
+  });
+});
+it('cancels obsolete D1 Undo proofs without changing the new namespace or its linked recovery snapshots', async () => {
+  const state = {
+    version: 1 as const,
+    entries: [['local', 'brew:theme', 'dark']] as ['local', string, string][],
+  };
+  const beforeRef = await stageClientState(clientPort, id(), state, true),
+    incomingRef = await stageClientState(clientPort, id(), state);
+  const uploadWithClient = {
+    ...upload,
+    manifest: { ...upload.manifest, version: 2 as const },
+    clientProtocol: 1 as const,
+    clientState: incomingRef,
+  };
+  const first = id();
+  await call('stage', first, uploadWithClient, incoming.rows);
+  await call('review', first);
+  await call('confirm', first, true, { before: beforeRef });
+  const applied = await stageClientState(clientPort, id(), state, true);
+  await call('acknowledge', first, applied);
+  const oldProof = await stageClientState(clientPort, id(), state, true),
+    missingProof = id();
+  // Stage fresh source/before references in the currently active namespace for the next import.
+  const nextIncoming = await stageClientState(clientPort, id(), state),
+    nextBefore = await stageClientState(clientPort, id(), state, true),
+    second = id();
+  await call('stage', second, { ...uploadWithClient, clientState: nextIncoming }, incoming.rows);
+  await call('review', second);
+  const current = await call<ArchiveReceipt>('confirm', second, true, { before: nextBefore });
+  for (const proof of [oldProof, missingProof]) {
+    await call('cancel', first, proof);
+    await call('cancel', first, proof);
+    await expect(stageClientState(clientPort, proof, state, true)).rejects.toMatchObject({
+      status: 409,
+    });
+    await expect(call('undo', first, proof)).rejects.toMatchObject({ status: 409 });
+  }
+  expect(await call('status', second)).toEqual(current);
+  expect((await new CloudflareStorage(database).libraryScope.identity()).epoch).toBe(
+    current.clientState!.epoch,
+  );
+  expect(await readClientState(clientPort, beforeRef, true)).toEqual(state);
+  expect(await readClientState(clientPort, nextBefore, true)).toEqual(state);
+  await expect(call('cancel', first, applied)).rejects.toMatchObject({ status: 409 });
+  expect(await database.prepare('SELECT title FROM articles WHERE id=42').first()).toEqual({
+    title: 'Imported letter',
+  });
+});
+
 it('stages a real archive, reviews without replacing, confirms once, reopens receipts and conditionally undoes', async () => {
   const staged = await stage();
   const beforeEpoch = (await new CloudflareStorage(database).libraryScope.identity()).epoch;

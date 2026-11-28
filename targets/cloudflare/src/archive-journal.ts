@@ -843,11 +843,9 @@ export class CloudflareArchiveJournal {
     if (currentClientState !== undefined) {
       const job = await this.job(id),
         payload = JSON.parse(job.manifest_json) as Upload;
-      const { epoch } = await this.storage.libraryScope.identity();
       if (
         job.state !== 'complete' ||
-        !payload.client?.acknowledged ||
-        job.epoch !== epoch ||
+        !payload.client ||
         [
           payload.client.before,
           payload.client.incoming,
@@ -858,11 +856,11 @@ export class CloudflareArchiveJournal {
         throw new ArchiveError(409, 'This Undo cannot be cancelled. Finish restoring the library.');
       await this.batch([
         this.guard(
-          "EXISTS(SELECT 1 FROM __brew_archive_jobs WHERE id=? AND kind='import' AND state='complete' AND epoch=? AND manifest_json=?)",
-          [id, epoch, job.manifest_json],
+          "EXISTS(SELECT 1 FROM __brew_archive_jobs WHERE id=? AND kind='import' AND state=? AND epoch=? AND manifest_json=?)",
+          [id, job.state, job.epoch, job.manifest_json],
         ),
-        ...cancelClientUndoStatements(currentClientState, id, epoch, this.now()).map((statement) =>
-          this.storage.statement(statement.sql, statement.values),
+        ...cancelClientUndoStatements(currentClientState, id, job.epoch, this.now()).map(
+          (statement) => this.storage.statement(statement.sql, statement.values),
         ),
       ]);
       return;

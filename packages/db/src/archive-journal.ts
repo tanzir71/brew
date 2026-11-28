@@ -461,8 +461,7 @@ export class ArchiveJournal {
           payload = JSON.parse(job.manifest_json!) as StoredManifest;
         if (
           job.state !== 'complete' ||
-          !payload.client?.acknowledged ||
-          job.epoch !== libraryEpoch(this.sql) ||
+          !payload.client ||
           [
             payload.client.before,
             payload.client.incoming,

@@ -35,6 +35,7 @@ export function ClientTransferRecovery({ children }: { children: ReactNode }) {
     [failure, setFailure] = useState(''),
     [busy, setBusy] = useState(false);
   const [remoteReceipt, setRemoteReceipt] = useState<ArchiveReceipt | null>(null);
+  const [obsolete, setObsolete] = useState(false);
   const [profile, setProfile] = useState<{ epoch: string; receipt: ArchiveReceipt | null } | null>(
     null,
   );
@@ -82,6 +83,10 @@ export function ClientTransferRecovery({ children }: { children: ReactNode }) {
               (remoteReceipt ? recovery.recoveryIntent(base, remoteReceipt) : undefined),
           );
       } catch (error) {
+        if (action !== 'download')
+          setObsolete(
+            error instanceof Error && 'code' in error && error.code === 'brew_transfer_obsolete',
+          );
         setFailure(
           error instanceof Error ? error.message : 'Could not complete library-transfer recovery.',
         );
@@ -285,9 +290,11 @@ export function ClientTransferRecovery({ children }: { children: ReactNode }) {
             >
               {state.intent.kind === 'adopt'
                 ? 'Return to browser-data choice'
-                : state.intent.kind === 'undo'
-                  ? 'Keep current library'
-                  : 'Cancel import'}
+                : obsolete
+                  ? 'Open current library'
+                  : state.intent.kind === 'undo'
+                    ? 'Keep current library'
+                    : 'Cancel import'}
             </Button>
           )}
           {(state.intent || remoteReceipt) && (

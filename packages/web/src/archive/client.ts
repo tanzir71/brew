@@ -47,3 +47,19 @@ export const clientStateHttpPort = (
     archiveRequest(`${base}/${id}/pieces?start=${start}&limit=${limit}`, { signal }),
 });
 export const archiveClientStatePort = clientStateHttpPort();
+export class ObsoleteClientTransferError extends Error {
+  readonly code = 'brew_transfer_obsolete';
+  constructor() {
+    super(
+      'The library state changed. Open the current library to choose its browser data. Your current browser data has been kept.',
+    );
+  }
+}
+/** Archive control reads report current identity without upgrading the mounted view's namespace. */
+export async function currentArchiveEpoch() {
+  const response = await fetch(base + '/identity', { cache: 'no-store' });
+  const epoch = response.headers.get('x-brew-library-epoch');
+  if (!response.ok || !epoch || !/^[a-f0-9]{32}$/.test(epoch))
+    throw new Error('Could not verify the current library. Keep recovery open and retry.');
+  return epoch;
+}

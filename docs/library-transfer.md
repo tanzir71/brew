@@ -45,6 +45,19 @@ Connections configured outside SQLite stay with their host. For example, SMTP,
 IMAP, Access and Worker bindings may need setup after moving. Importing an
 archive does not provision those services or create accounts.
 
+If an older transfer is still open after the library changes again, **Open current
+library** retires that browser's stale recovery step and preserves its current
+browser values. Choose which browser data to use before library views reopen.
+Retired namespaces cannot restore SQL through a delayed confirmation or Undo.
+This also works after the old receipt is cleaned up when the browser retains its
+original library identity.
+
+If newer SQL changes prevent Undo before browser application finishes, **Keep
+current library** invalidates that Undo proof and completes the already-committed
+import's browser settings. It retains the newer SQL. Lost cancellation responses
+can be retried using the same saved operation. A transfer that requires a server
+restart stays in recovery until it can reopen or be undone.
+
 Transfers coordinate browser writes across tabs with Web Locks. If application
 fails, keep browser storage and use recovery, retry after reload, or download the
 previous library. Before replacement, Cancel removes the unused review durably.

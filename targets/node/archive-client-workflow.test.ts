@@ -57,7 +57,7 @@ async function fixture() {
   const request = async <T>(url: string, method = 'GET', payload?: unknown): Promise<T> => {
     const response = await app.inject({
       url,
-      method: method as 'GET' | 'POST' | 'PUT',
+      method: method as 'GET' | 'POST' | 'PUT' | 'DELETE',
       headers: { origin: 'http://localhost' },
       ...(payload === undefined ? {} : { payload }),
     });
@@ -81,6 +81,16 @@ async function fixture() {
       stamp += value;
     },
     now: () => stamp,
+    async identity(expectedEpoch?: string) {
+      const response = await app.inject({
+        url: '/api/archive/client-state/identity',
+        headers: expectedEpoch ? { 'x-brew-library-epoch': expectedEpoch } : {},
+      });
+      expect(response.statusCode).toBe(200);
+      expect(response.headers['cache-control']).toBe('private, no-store');
+      expect(response.json()).toEqual({});
+      return response.headers['x-brew-library-epoch'] as string;
+    },
     async review() {
       const form = new FormData();
       form.set('file', new Blob([new Uint8Array(bytes)]), 'incoming.brew');
@@ -228,6 +238,112 @@ it('the actual Node API binds complete browser data, reopens pending recovery, s
     expect(Date.parse(finished.expiresAt)).toBe(f.now());
     await f.reopen();
     expect(await f.request('/api/archive/recent')).toEqual(finished);
+  } finally {
+    await f.close();
+  }
+});
+it('cancels only a pre-acknowledgement Undo proof and completes browser application without replacing newer SQL', async () => {
+  const f = await fixture();
+  try {
+    const oldEpoch = await f.identity(),
+      review = await f.review();
+    const beforeRef = await stageClientState(f.client, key(), before, true);
+    const confirmation = { confirm: true, client: { before: beforeRef } };
+    const pending = await f.request<ArchiveReceipt>(
+      `/api/archive/${review.id}/confirm`,
+      'POST',
+      confirmation,
+    );
+    expect(await f.identity(oldEpoch)).toBe(pending.clientState!.epoch);
+    expect(pending.clientState!.epoch).not.toBe(oldEpoch);
+    const proof = await stageClientState(f.client, key(), before, true);
+    const raw = f.raw();
+    raw.sqlite.exec("UPDATE articles SET title='Newer write' WHERE id=42");
+    raw.close();
+    await expect(
+      f.request(`/api/archive/${review.id}/undo`, 'POST', { currentClientState: proof }),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      f.request(`/api/archive/${review.id}?currentClientState=${beforeRef}`, 'DELETE'),
+    ).rejects.toMatchObject({ status: 409 });
+    await f.request(`/api/archive/${review.id}?currentClientState=${proof}`, 'DELETE');
+    await f.reopen();
+    await f.request(`/api/archive/${review.id}?currentClientState=${proof}`, 'DELETE');
+    await expect(stageClientState(f.client, proof, before, true)).rejects.toMatchObject({
+      status: 409,
+    });
+    await expect(
+      f.request(`/api/archive/${review.id}/undo`, 'POST', { currentClientState: proof }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(
+      (await f.request<ArchiveReceipt>(`/api/archive/${review.id}/confirm`, 'POST', confirmation))
+        .clientState?.pending,
+    ).toBe(true);
+    const applied = await stageClientState(f.client, key(), incoming, true);
+    const done = await f.request<ArchiveReceipt>(`/api/archive/${review.id}/acknowledge`, 'POST', {
+      applied,
+    });
+    expect(done.clientState?.pending).toBe(false);
+    expect(done.canUndo).toBe(false);
+    expect((await f.request<{ title: string }>('/api/articles/42')).title).toBe('Newer write');
+    const restoredRows = f.raw();
+    restoredRows.sqlite.exec("UPDATE articles SET title='Incoming story' WHERE id=42");
+    restoredRows.close();
+    expect((await f.request<ArchiveReceipt>(`/api/archive/${review.id}`)).canUndo).toBe(true);
+    await expect(
+      f.request(`/api/archive/${review.id}/undo`, 'POST', { currentClientState: proof }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect((await f.request<{ title: string }>('/api/articles/42')).title).toBe('Incoming story');
+    expect((await f.previous(review.id)).manifest.clientState?.entries).toEqual(
+      before.entries.filter(([scope]) => scope === 'local'),
+    );
+  } finally {
+    await f.close();
+  }
+});
+it('retires obsolete Undo proofs across another import without touching either linked recovery snapshots or the current library', async () => {
+  const f = await fixture();
+  try {
+    const first = await f.review(),
+      beforeRef = await stageClientState(f.client, key(), before, true);
+    await f.request(`/api/archive/${first.id}/confirm`, 'POST', {
+      confirm: true,
+      client: { before: beforeRef },
+    });
+    const applied = await stageClientState(f.client, key(), incoming, true);
+    const acknowledged = await f.request<ArchiveReceipt>(
+      `/api/archive/${first.id}/acknowledge`,
+      'POST',
+      { applied },
+    );
+    const oldProof = await stageClientState(f.client, key(), incoming, true),
+      missingProof = key();
+    const second = await f.review(),
+      secondBefore = await stageClientState(f.client, key(), incoming, true);
+    const current = await f.request<ArchiveReceipt>(`/api/archive/${second.id}/confirm`, 'POST', {
+      confirm: true,
+      client: { before: secondBefore },
+    });
+    expect(current.clientState!.epoch).not.toBe(acknowledged.clientState!.epoch);
+    for (const proof of [oldProof, missingProof]) {
+      await f.request(`/api/archive/${first.id}?currentClientState=${proof}`, 'DELETE');
+      await f.reopen();
+      await f.request(`/api/archive/${first.id}?currentClientState=${proof}`, 'DELETE');
+      await expect(stageClientState(f.client, proof, incoming, true)).rejects.toMatchObject({
+        status: 409,
+      });
+      await expect(
+        f.request(`/api/archive/${first.id}/undo`, 'POST', { currentClientState: proof }),
+      ).rejects.toMatchObject({ status: 409 });
+    }
+    expect(await f.identity(acknowledged.clientState!.epoch)).toBe(current.clientState!.epoch);
+    expect(await f.request(`/api/archive/${second.id}`)).toEqual(current);
+    expect(await readClientState(f.client, beforeRef, true)).toEqual(before);
+    expect(await readClientState(f.client, secondBefore, true)).toEqual(incoming);
+    await expect(
+      f.request(`/api/archive/${first.id}?currentClientState=${applied}`, 'DELETE'),
+    ).rejects.toMatchObject({ status: 409 });
+    expect((await f.request<{ title: string }>('/api/articles/42')).title).toBe('Incoming story');
   } finally {
     await f.close();
   }

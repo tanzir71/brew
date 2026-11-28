@@ -682,6 +682,136 @@ test('WASM commits browser-state progress with its image, reopens pending applic
   }
 });
 
+test('WASM durably cancels a pre-acknowledgement Undo proof without rolling back newer personal rows', async () => {
+  let durable!: Uint8Array<ArrayBuffer>,
+    fail = false;
+  let engine = memory(async (image) => {
+    if (fail) throw new DOMException('Quota exceeded', 'QuotaExceededError');
+    durable = image.slice();
+  });
+  const port: ClientStatePort = {
+    begin: (id, metadata) =>
+      engine.clientStateOperation({ kind: 'begin', id, metadata }) as ReturnType<
+        ClientStatePort['begin']
+      >,
+    put: (id, start, pieces) =>
+      engine.clientStateOperation({ kind: 'put', id, start, pieces }) as ReturnType<
+        ClientStatePort['put']
+      >,
+    status: (id) =>
+      engine.clientStateOperation({ kind: 'status', id }) as ReturnType<ClientStatePort['status']>,
+    page: (id, start, limit) =>
+      engine.clientStateOperation({ kind: 'page', id, start, limit }) as ReturnType<
+        ClientStatePort['page']
+      >,
+  };
+  const nonce = () => crypto.randomUUID().replaceAll('-', '');
+  const state = {
+    version: 1 as const,
+    entries: [['local', 'brew:theme', 'dark']] as ['local', string, string][],
+  };
+  const before = {
+    version: 1 as const,
+    entries: [
+      ['local', 'brew:theme', 'light'],
+      ['session', 'brew:saved-search-undo', 'before'],
+    ] as ['local' | 'session', string, string][],
+  };
+  try {
+    await engine.migrate(migrations, 'UTC');
+    await engine.execute([feed, article]);
+    const codec = new WasmArchives(sqlite3, migrations, 'UTC');
+    const imported = await codec.inspect(
+      await codec.create(engine.archiveRows(), {
+        source: 'node',
+        createdAt: new Date().toISOString(),
+        clientState: state,
+      }),
+    );
+    const { clientState: omitted, ...descriptor } = imported.manifest;
+    void omitted;
+    const incoming = await stageClientState(port, nonce(), state),
+      beforeRef = await stageClientState(port, nonce(), before, true);
+    const review = (await engine.archiveOperation({
+      kind: 'review',
+      rows: imported.rows,
+      manifest: descriptor,
+      client: { protocol: 1, incoming },
+    })) as ArchiveReview;
+    await engine.archiveOperation({
+      kind: 'confirm',
+      id: review.id,
+      confirmed: true,
+      client: { before: beforeRef },
+    });
+    await expect(
+      engine.execute([{ sql: "UPDATE articles SET title='Newer write' WHERE id=1" }]),
+    ).rejects.toThrow(/Reopen/);
+    engine.close();
+    engine = new BrowserSqliteEngine(
+      sqlite3,
+      BrowserSqliteEngine.memory(sqlite3, durable),
+      async (image) => {
+        if (fail) throw new DOMException('Quota exceeded', 'QuotaExceededError');
+        durable = image.slice();
+      },
+    );
+    await engine.migrate(migrations, 'UTC');
+    const proof = await stageClientState(port, nonce(), before, true);
+    await engine.execute([{ sql: "UPDATE articles SET title='Newer write' WHERE id=1" }]);
+    await expect(
+      engine.archiveOperation({ kind: 'undo', id: review.id, currentClientState: proof }),
+    ).rejects.toMatchObject({ status: 409 });
+    const checkpoint = durable.slice();
+    fail = true;
+    await expect(
+      engine.archiveOperation({ kind: 'cancel', id: review.id, currentClientState: proof }),
+    ).rejects.toThrow(/Quota/);
+    fail = false;
+    expect(Buffer.compare(durable, checkpoint)).toBe(0);
+    expect(await readClientState(port, proof, true)).toEqual(before);
+    await engine.archiveOperation({ kind: 'cancel', id: review.id, currentClientState: proof });
+    engine.close();
+    engine = new BrowserSqliteEngine(
+      sqlite3,
+      BrowserSqliteEngine.memory(sqlite3, durable),
+      async (image) => {
+        durable = image.slice();
+      },
+    );
+    await engine.migrate(migrations, 'UTC');
+    await expect(stageClientState(port, proof, before, true)).rejects.toMatchObject({
+      status: 409,
+    });
+    expect(
+      (
+        (await engine.archiveOperation({
+          kind: 'confirm',
+          id: review.id,
+          confirmed: true,
+          client: { before: beforeRef },
+        })) as ArchiveReceipt
+      ).clientState?.pending,
+    ).toBe(true);
+    const applied = await stageClientState(port, nonce(), state, true);
+    expect(
+      (
+        (await engine.archiveOperation({
+          kind: 'acknowledge',
+          id: review.id,
+          applied,
+        })) as ArchiveReceipt
+      ).clientState?.pending,
+    ).toBe(false);
+    expect(
+      (await engine.execute([{ sql: 'SELECT title FROM articles WHERE id=1' }]))[0]!.rows,
+    ).toEqual([['Newer write']]);
+    expect(await readClientState(port, beforeRef, true)).toEqual(before);
+  } finally {
+    engine.close();
+  }
+});
+
 test('browser transfer errors retain confirmation and conflict status across the worker boundary', () => {
   const error = fromWire(wireError(new ArchiveError(428, 'Review first.')));
   expect(error).toBeInstanceOf(ArchiveError);

@@ -20,6 +20,28 @@ export function registerArchiveClientStateRoutes(app: Hono, port?: ClientStatePo
     expiresAt: str,
   };
   const snapshot = object(fields);
+  app.get(
+    base + '/identity',
+    documented(
+      'Library transfer',
+      'Read the current private library namespace without adopting it in an old view',
+      {
+        responses: {
+          200: {
+            ...response(object({})),
+            headers: {
+              'X-Brew-Library-Epoch': {
+                description: 'Current library identity.',
+                schema: identifier,
+              },
+            },
+          },
+          ...errors(403),
+        },
+      },
+    ),
+    (c) => json(c, {}),
+  );
   const parameters = [{ in: 'path' as const, name: 'id', required: true, schema: identifier }];
   const wrap = async (c: Context, work: () => Promise<unknown>) => {
     try {
