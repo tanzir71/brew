@@ -20,6 +20,7 @@
     "format": "prettier --write .",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "reader:performance": "node scripts/verify-reader-performance.mjs",
     "review:m1": "tsx server/scripts/m1-exit-review.ts",
     "backup": "tsx server/scripts/backup.ts",
     "seed:big": "tsx server/scripts/seed-big.ts",

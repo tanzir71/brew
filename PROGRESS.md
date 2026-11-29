@@ -125,16 +125,17 @@ Refinement review passed 2026-07-10: focused unit and Playwright coverage exerci
 
 ## v2
 
-### Current milestone: Completion audit — performance evidence and final release
+### Current milestone: M7 — Node/Docker packaging (completion audit)
 
 ### Checklist state
 
 
-### M7 — Core extraction, capabilities, mode chip — DONE
+### M7 — Core extraction, capabilities, mode chip — IN PROGRESS (Node/Docker packaging audit)
 - [x] Workspaces created; domain logic moved to `packages/core` with ports. All v1 unit and e2e tests pass unchanged.
 - [x] Hono API replaces the Fastify routes in the Node target, with identical REST contracts (contract tests against v1 responses).
 - [x] `/api/capabilities` implemented for the Node target. A `useCapabilities()` hook exists in the web app.
 - [x] Sidebar Mode chip and Settings → Where Brew runs (`15:2010`) render from capabilities.
+- [ ] Ship and verify the Node/Docker target named in §1: a container build, controlled bind address, persistent private SQLite volume and documented localhost port mapping. The current Node entry point binds only to 127.0.0.1 and the repository has no container build or usage instructions, despite the landing's Docker claim. Keep the completed core/API criteria intact while closing this packaging gap.
 
 ### M8 — Design system v2 — DONE
 - [x] `tokens.css` generated from §4.2 (light and dark); Tailwind theme reads the CSS variables; stone/amber utilities removed.
@@ -212,7 +213,7 @@ DOM checklist audit and evidence: [docs/agent-dom.md](docs/agent-dom.md). All ni
 ### M19 — Landing page — DONE
 - [x] Replace `docs/` landing with `18:2`: nav, hero (two-line headline; real product shot of the Read view, not a dashboard), proof strip, three ways to read, Compose, Newsletters, Run it anywhere (mode cards from `15:1773`), Rules, For agents block, Compare table (**re-verify prices first**, keep the "checked <month year>" footnote), Built open, FAQ, final CTA, footer. Keep and update `docs/llms.txt`.
 - [x] Fix the repo URL mismatch: README, landing/demo and docs/llms.txt now point to github.com/tanzir71/brew, matching the git remote. Completed during the owner's explicit repository-site repair request; the subsequent Figma redesign and public exit review are complete below.
-- [x] Exit review: the deployed page passes the browser check with no third-party requests; reduced motion disables animation, transitions and smooth scrolling. Public Lighthouse scores are 100 performance, 96 accessibility, 100 best practices and 100 SEO in both mobile and desktop modes.
+- [x] Exit review: the deployed page passes the browser check with no third-party requests; reduced motion disables animation, transitions and smooth scrolling. The final deployed caption fix scores 95 performance, 100 accessibility, 100 best practices and 100 SEO on mobile, and 100 in all four categories on desktop. Root landing HTML, CSS and original assets are unchanged by the later Settings and Reader performance updates.
 
 ### M20 — Phone and PWA polish — DONE
 - [x] Phone layout per `17:2314`: compact top bar, masthead, progress, tab bar (Brews, Letters, Today, Library, Search), safe areas.
@@ -1685,5 +1686,15 @@ DOM checklist audit and evidence: [docs/agent-dom.md](docs/agent-dom.md). All ni
 ### Final completion audit — IN PROGRESS
 
 - [x] Close the four missing Settings paths and their private twins (M12).
-- [ ] Resolve the additional strict 10000-row scrolling evidence before claiming the nominal 60fps target. Retain the failed 58–59fps diagnostic reports and the unchanged passing inherited native regression; cold loading, article opening and 200-feed Node polling evidence remain recorded.
+- [x] Resolve the additional strict 10000-row scrolling evidence: cache the Reader's date formatters, verify three fresh five-second runs at 60fps and native wheel input at 60fps, and retain all original failed reports. Cold loading and article opening pass the unchanged 1500ms/100ms limits; the compiled 200-feed Node poll remains below 60000ms.
+- [ ] Close the Node/Docker packaging gap tracked in M7 with an actual container startup and persistent-data check.
 - [ ] Publish the final verified MIT 0.1.4 package with a fresh release approval, then verify registry bytes and latest. Keep earlier versions immutable. M18 stays optional and the owner waived native Mac client captures.
+
+### M2 / completion audit — Reader scrolling — COMPLETE (2026-11-29)
+
+- Profile the remaining strict scrolling diagnostic against the actual production Node API and 10000-row SQLite library. Blank and idle application cadences are 60fps; repeated date-formatter construction dominates article-row samples during scrolling. Reuse three Intl.DateTimeFormat instances with identical options for article dates, times and date groups. Article-row self samples fall from 761/3150 to 61/3121. No dependency, CSS, artwork, rendering option or v1 regression threshold changes.
+- Preserve all original failed 58–59fps diagnostics. The first manual reruns still served the old copied Node web bundle; retain them as stale-bundle observations. After copying the actual updated bundle, all three unchanged cold five-second probes measure 60.001–60.002fps, readiness 303–313ms and article opening 21–28ms with 23 virtual rows. Native wheel input then measures 60.002fps with 24 rows and no long tasks. Add npm run reader:performance, which checks three fresh contexts against real SQLite/HTTP, original 1500ms/100ms/nominal60 limits and bounded rows; its index-byte guard prevents the stale-copy mistake. Its three runs pass at 60fps, readiness 261–357ms and opening 18–23ms.
+- Root typecheck/lint and all-target production build pass. The installed MIT 0.1.4 candidate is brew-cli-build-DqqmWi/brew-reader-0.1.4.tgz, SHA-256 0af315432188a91f0441820d368ce44976af3008112ce6f55701a6e86e07e52d, with 212 payload files and all 23 migrations. Production browser workflows pass Chromium at 3557ms and Firefox at 4004ms; website checks pass at both bases with 163 original asset callsites, responsive geometry, accessibility and zero third-party requests or page errors.
+- A runtime interruption removes the first unit/native processes before their final reports; preserve their partial artifacts and restart only the unfinished checks with durable process records. The first restarted UI launch reaches its unchanged 60000ms server wait; preserve that report, confirm the real source API/Vite health, and reuse those isolated servers without changing a deadline. The final full native run passes all 316 cases. The full units have 1001 passes, five unchanged five-second timeouts and 107 cases pending behind unchanged thirty-second hooks; all 154 cases in the nine affected files pass serially. Fresh manifests resolve all 1113 units in 115 files and all 316 visual/role-label native cases without missing, unexpected, skipped, automatically retried or unresolved identities. Preserve original failures and all four immutable published tarballs. Stop only the verified test helpers.
+- Update the repository About description for the actual browser, Node, Cloudflare and read-only Pages modes. The homepage and GitHub MIT recognition are correct. Verify the retained deployed Lighthouse evidence, mobile95/100/100/100 and desktop100 throughout; root landing bytes did not change. Restore only generated timestamps/equivalent JSON formatting before committing directly to main and verifying exact deployment.
+- The requirement audit finds a separate actual gap: §1 advertises Node/Docker and the mode card promises a container, but no container build/usage files exist and index.ts hardcodes localhost. Reopen only this M7 packaging criterion, retain completed core/API work, and use the available Docker engine for an actual image/health/UI/persistent-SQLite check next. Keep the full goal and 0.1.4 publication open. No new npm approval was started, avoiding an expiring link during testing; rebuild any candidate affected by later runtime edits before publication. M18 remains optional and native Mac capture review remains waived.

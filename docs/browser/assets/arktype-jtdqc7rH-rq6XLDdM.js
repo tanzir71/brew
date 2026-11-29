@@ -1,0 +1,1 @@
+import{a as e}from"./index-CEY2o9RM.js";function t(){return(t,n)=>t[e(n)===`output`?`out`:`in`].toJsonSchema(n)}export{t as default};

@@ -132,6 +132,11 @@ Environment knobs: `BREW_DB_PATH` points at a different SQLite file; set `NODE_E
 | `npm run test:e2e`  | Playwright end-to-end (starts dev servers itself) |
 | `npm run build`     | Production build                                  |
 
+After building, `npm run reader:performance` measures three fresh browser sessions
+against a real 10,000-article SQLite library. Run it without concurrent builds or
+tests. It checks nominal 60fps scrolling, cold readiness below 1.5 seconds and
+article opening below 100ms, and saves the results in `test-results/reader-performance`.
+
 ## Project structure
 
 The [Cloudflare target](docs/cloudflare.md) supplies D1 Reader

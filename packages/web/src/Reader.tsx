@@ -44,6 +44,13 @@ type Selection = {
   id?: number;
   title: string;
 };
+const articleDateFormatter = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
+const articleTimeFormatter = new Intl.DateTimeFormat(undefined, {
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+});
+const groupDateFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 const emptyNavigation: ReaderNavigation = {
   counts: { all: 0, today: 0, starred: 0 },
   folders: [],
@@ -776,7 +783,7 @@ function ArticleList({ selection }: { selection: Selection }) {
             ? 'Today'
             : date.toDateString() === yesterday.toDateString()
               ? 'Yesterday'
-              : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(date);
+              : groupDateFormatter.format(date);
       result.set(name, [...(result.get(name) ?? []), article]);
       return result;
     }, new Map());
@@ -1292,11 +1299,7 @@ function ArticleRow({
     <div className="flex items-center gap-2 text-xs text-soft">
       <span>{article.feedTitle}</span>
       <span>·</span>
-      <time>
-        {new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(
-          new Date(article.publishedAt),
-        )}
-      </time>
+      <time>{articleDateFormatter.format(new Date(article.publishedAt))}</time>
       {article.starredAt && (
         <span aria-label="Starred" className="text-ink">
           ★
@@ -1338,11 +1341,7 @@ function ArticleRow({
           </span>
           <Heading aria-label={article.title}>{openButton}</Heading>
           <time dateTime={article.publishedAt}>
-            {new Intl.DateTimeFormat(undefined, {
-              hour: '2-digit',
-              minute: '2-digit',
-              hour12: false,
-            }).format(new Date(article.publishedAt))}
+            {articleTimeFormatter.format(new Date(article.publishedAt))}
           </time>
         </div>
         <div className="reader-title-meta">
