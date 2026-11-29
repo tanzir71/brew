@@ -125,17 +125,17 @@ Refinement review passed 2026-07-10: focused unit and Playwright coverage exerci
 
 ## v2
 
-### Current milestone: M7 — Node/Docker packaging (completion audit)
+### Current milestone: Final release audit
 
 ### Checklist state
 
 
-### M7 — Core extraction, capabilities, mode chip — IN PROGRESS (Node/Docker packaging audit)
+### M7 — Core extraction, capabilities, mode chip — DONE
 - [x] Workspaces created; domain logic moved to `packages/core` with ports. All v1 unit and e2e tests pass unchanged.
 - [x] Hono API replaces the Fastify routes in the Node target, with identical REST contracts (contract tests against v1 responses).
 - [x] `/api/capabilities` implemented for the Node target. A `useCapabilities()` hook exists in the web app.
 - [x] Sidebar Mode chip and Settings → Where Brew runs (`15:2010`) render from capabilities.
-- [ ] Ship and verify the Node/Docker target named in §1: a container build, controlled bind address, persistent private SQLite volume and documented localhost port mapping. The current Node entry point binds only to 127.0.0.1 and the repository has no container build or usage instructions, despite the landing's Docker claim. Keep the completed core/API criteria intact while closing this packaging gap.
+- [x] Ship and verify the Node/Docker target named in §1: a container build, controlled bind address, persistent private SQLite volume and documented localhost port mapping. The production image runs as a non-root user, serves the real UI and preserves the library across container replacement and npm start. Private environment files, npm credentials, libraries and the handoff are excluded from the build context.
 
 ### M8 — Design system v2 — DONE
 - [x] `tokens.css` generated from §4.2 (light and dark); Tailwind theme reads the CSS variables; stone/amber utilities removed.
@@ -1687,7 +1687,7 @@ DOM checklist audit and evidence: [docs/agent-dom.md](docs/agent-dom.md). All ni
 
 - [x] Close the four missing Settings paths and their private twins (M12).
 - [x] Resolve the additional strict 10000-row scrolling evidence: cache the Reader's date formatters, verify three fresh five-second runs at 60fps and native wheel input at 60fps, and retain all original failed reports. Cold loading and article opening pass the unchanged 1500ms/100ms limits; the compiled 200-feed Node poll remains below 60000ms.
-- [ ] Close the Node/Docker packaging gap tracked in M7 with an actual container startup and persistent-data check.
+- [x] Close the Node/Docker packaging gap tracked in M7 with an actual container startup and persistent-data check.
 - [ ] Publish the final verified MIT 0.1.4 package with a fresh release approval, then verify registry bytes and latest. Keep earlier versions immutable. M18 stays optional and the owner waived native Mac client captures.
 
 ### M2 / completion audit — Reader scrolling — COMPLETE (2026-11-29)
@@ -1698,3 +1698,11 @@ DOM checklist audit and evidence: [docs/agent-dom.md](docs/agent-dom.md). All ni
 - A runtime interruption removes the first unit/native processes before their final reports; preserve their partial artifacts and restart only the unfinished checks with durable process records. The first restarted UI launch reaches its unchanged 60000ms server wait; preserve that report, confirm the real source API/Vite health, and reuse those isolated servers without changing a deadline. The final full native run passes all 316 cases. The full units have 1001 passes, five unchanged five-second timeouts and 107 cases pending behind unchanged thirty-second hooks; all 154 cases in the nine affected files pass serially. Fresh manifests resolve all 1113 units in 115 files and all 316 visual/role-label native cases without missing, unexpected, skipped, automatically retried or unresolved identities. Preserve original failures and all four immutable published tarballs. Stop only the verified test helpers.
 - Update the repository About description for the actual browser, Node, Cloudflare and read-only Pages modes. The homepage and GitHub MIT recognition are correct. Verify the retained deployed Lighthouse evidence, mobile95/100/100/100 and desktop100 throughout; root landing bytes did not change. Restore only generated timestamps/equivalent JSON formatting before committing directly to main and verifying exact deployment.
 - The requirement audit finds a separate actual gap: §1 advertises Node/Docker and the mode card promises a container, but no container build/usage files exist and index.ts hardcodes localhost. Reopen only this M7 packaging criterion, retain completed core/API work, and use the available Docker engine for an actual image/health/UI/persistent-SQLite check next. Keep the full goal and 0.1.4 publication open. No new npm approval was started, avoiding an expiring link during testing; rebuild any candidate affected by later runtime edits before publication. M18 remains optional and native Mac capture review remains waived.
+
+### M7 / completion audit — Production Node and Docker — COMPLETE (2026-11-29)
+
+- Add a multi-stage Node 24 container build with production dependencies, a non-root node user, a persistent /data volume and a real HTTP health check. Exclude local libraries, environment files, npm credentials and the private handoff from the build context. Extract the unchanged Node build commands into build:node and document localhost port mapping, private configuration and container replacement. BREW_HOST preserves the ordinary Node localhost default and permits Docker's internal forwarding address. No dependency or UI changes.
+- The actual image passes HTTP capabilities, native settings, zero external shell requests, non-root execution and graceful shutdown. Replace the container against the same named volume and confirm its saved Brew survives through npm start. Verify private files are absent and remove only this check's labeled containers, volume and image. Preserve the earlier successful check and the later engine-unavailable attempt; the final complete check passes with image sha256:fa29a2fee2e5b8f5b811ba5459591aee8c75d4b07d6d8f5affd5aff09a3690ee.
+- Correct an existing production startup gap: npm start now enables production SPA serving through a compiled bootstrap. An initial inline module approach incorrectly propagated --input-type to file workers; retain its failed startup log and replace it with start.ts. The corrected command serves the real Settings URL on Windows and in the replacement Linux container. The container's default command remains the direct Node entry point.
+- Root typecheck/lint and all production build stages pass. Preserve the interrupted run at the CLI stage and resume only CLI/browser builds; the final bootstrap also passes server compilation and scoped lint. All 316 native visual, phone and role/label cases pass. The full unit report records 1066 passes, two unchanged five-second timeouts and 45 cases pending behind a thirty-second Cloudflare startup hook; both complete affected files pass all 66 cases serially. Manifest accounting resolves all 1113 units in 115 files and all 316 native identities without missing, unexpected, skipped, retried or unresolved cases. Keep the initial failures and limits unchanged.
+- Restore only verified timestamp/import-hash churn in generated samples and demo bundles. Shared UI, original Figma assets and hosted landing bytes are unchanged, so retain their passing final browser, performance and Lighthouse evidence. The newly installed MIT 0.1.4 artifact at brew-cli-build-dEkvju/brew-reader-0.1.4.tgz exactly matches the prior tested SHA-256 0af315432188a91f0441820d368ce44976af3008112ce6f55701a6e86e07e52d, with 212 payload files and 23 migrations. It remains unpublished; finish the exact main deployment and final release approval before closing the goal. All four earlier public packages remain immutable.

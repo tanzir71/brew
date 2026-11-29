@@ -114,13 +114,40 @@ Open <http://127.0.0.1:4401>. Vite serves the React app on `4401` and proxies AP
 ### Production
 
 ```bash
-npm run build
+npm run build:node
 npm start
 ```
 
 Open <http://127.0.0.1:4400> — one process now serves the app and the API.
 
-Environment knobs: `BREW_DB_PATH` points at a different SQLite file; set `NODE_ENV=production` when invoking the compiled server directly.
+Environment knobs: `BREW_DB_PATH` points at a different SQLite file; `BREW_HOST`
+defaults to `127.0.0.1`. `npm start` enables production serving; set
+`NODE_ENV=production` when invoking the compiled server directly.
+
+### Docker
+
+From the repository root, with Docker running in Linux container mode:
+
+```bash
+docker build -t brew .
+docker volume create brew-data
+docker run -d --name brew -p 127.0.0.1:4400:4400 -v brew-data:/data brew
+```
+
+Open <http://127.0.0.1:4400>. The image runs the Node app as the `node` user;
+the named volume keeps the SQLite library and private transfer recovery data
+when the container is replaced. `docker stop brew` shuts the server down, and
+`docker start brew` opens the same library again.
+
+Pass host configuration with `--env-file /path/to/private/brew.env` when creating
+the container. Environment files and local libraries are excluded from the build
+context. Keep the published port on localhost; use the existing authenticated
+reverse-proxy setup for remote access. The container binds `0.0.0.0` internally
+through `BREW_HOST` so Docker can forward the localhost port.
+
+`npm run docker:verify` builds the image and checks its real HTTP/UI startup,
+non-root user and library persistence using its own temporary containers and
+volume. It removes those test resources afterward and keeps the local build cache.
 
 ### Quality gates
 

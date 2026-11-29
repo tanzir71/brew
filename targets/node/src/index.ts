@@ -26,7 +26,7 @@ if (args.length === 1 && (args[0] === 'mcp' || args[0] === '--mcp')) {
   });
 
   try {
-    await app.listen({ port: 4400, host: '127.0.0.1' });
+    await app.listen({ port: 4400, host: process.env.BREW_HOST || '127.0.0.1' });
   } catch (error) {
     app.log.error(error);
     process.exit(1);
