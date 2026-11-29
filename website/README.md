@@ -6,7 +6,9 @@ The design source is [Brew / Landing, frame 18:2](https://www.figma.com/design/N
 
 Run `npm run website:build` to generate `docs/index.html`, styles and the demo. Edit `website/` source rather than the generated pages. Run `npm run website:og` after landing changes to capture the rendered page's social image.
 
-The demo builds the real app with an isolated transport. Its sample responses and text exports come from an in-memory Node instance using the same native fixtures as the app's browser checks. Changes and preferences live only in the current tab. Server actions unavailable in the demo report that limitation. Compose preview uses the shared core renderer.
+The landing's Open Brew links go to the real browser app at ./browser/. Its SQLite library persists on this device, so bookmarked visits reopen the saved library. Browser data can be removed by clearing site storage; use .brew exports for backups. Fetching runs while open through the owner's configured relay.
+
+The separate ./demo/ route remains an isolated sample transport for interface previews. Its canned responses come from an in-memory Node instance, changes last only for the current tab, and unavailable server actions report that limitation.
 
 Verification:
 

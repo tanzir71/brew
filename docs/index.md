@@ -10,7 +10,7 @@ Supported server instances offer scoped MCP tools, Markdown and JSON page twins,
 
 ## Try Brew
 
-- [Live demo](./demo/): The actual app with canned data. Changes stay in the tab; fetching, delivery and other server actions require your own instance.
+- [Open Brew](./browser/): Your real library stays in this browser. Bookmark it to return; export a .brew backup before clearing site data. Feed fetching uses your configured relay while open.
 - [Run locally](https://github.com/tanzir71/brew#run-locally): Clone the source and follow the Node setup instructions.
 - [Deploy to Cloudflare](https://github.com/tanzir71/brew/blob/main/docs/cloudflare-install.md): Prepare owner Access, then use the installer for Worker, D1 and private R2 resources.
 - [Source code](https://github.com/tanzir71/brew): Current implementation and documentation.
@@ -25,4 +25,3 @@ Prices are in USD and were checked in November 2026. Vendor offers and tax can v
 - [Mailbrew](https://app.mailbrew.com/upgrade): Free with ads, or $59 per year.
 
 Brew itself is free. You pay for any infrastructure and optional services you choose for your own instance.
-- [Start in this browser](./browser/): Create a real local library with sample feeds, then connect your own feed relay.

@@ -273,14 +273,14 @@ export default function SectionRunItAnywhere() {
           <div
             className="bg-[var(--brew-text-primary)] content-stretch flex gap-[6px] h-[36px] items-center justify-center px-[14px] relative rounded-[8px] shrink-0 w-full"
             data-node-id="19:959"
-            data-name="Button/Start here"
+            data-name="Button/Open Brew"
           >
             <p
               className="[word-break:break-word] font-[family-name:var(--brew-font-ui)] font-medium leading-[16px] relative shrink-0 text-[13px] text-[color:var(--brew-text-inverse)] whitespace-nowrap"
               data-node-id="I19:959;6:6"
               style={{ fontVariationSettings: '"wdth" 100' }}
             >
-              Start here
+              Open Brew
             </p>
           </div>
         </div>

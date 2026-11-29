@@ -60,14 +60,14 @@ export default function Nav() {
       <div
         className="bg-[var(--brew-text-primary)] content-stretch flex gap-[6px] h-[28px] items-center justify-center px-[10px] relative rounded-[8px] shrink-0"
         data-node-id="18:16"
-        data-name="Button/Try the demo"
+        data-name="Button/Open Brew"
       >
         <p
           className="[word-break:break-word] font-[family-name:var(--brew-font-ui)] font-medium leading-[16px] relative shrink-0 text-[12px] text-[color:var(--brew-text-inverse)] whitespace-nowrap"
           data-node-id="I18:16;6:10"
           style={{ fontVariationSettings: '"wdth" 100' }}
         >
-          Try the demo
+          Open Brew
         </p>
       </div>
     </div>

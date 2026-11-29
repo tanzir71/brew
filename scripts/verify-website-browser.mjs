@@ -205,7 +205,18 @@ try {
       });
     }
     await page.setViewportSize({ width: 1440, height: 960 });
-    await page.getByRole('link', { name: 'Try the live demo', exact: true }).first().click();
+    const openBrew = page.getByRole('link', { name: 'Open Brew', exact: true });
+    await expect(openBrew).toHaveCount(5);
+    for (const link of await openBrew.all())
+      await expect(link).toHaveAttribute('href', './browser/');
+    await openBrew.first().click();
+    await expect(page.getByRole('button', { name: 'Start here', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Start here', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Morning', exact: true })).toBeVisible();
+    await expect(page.getByText(/Live demo · canned data/)).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'Morning', exact: true })).toBeVisible();
+    await page.goto(base + 'demo/', { waitUntil: 'networkidle' });
     await expect(page.getByRole('heading', { name: 'Morning', exact: true })).toBeVisible();
     const point = page.locator('.brew-wordmark [data-figma-asset]').first();
     assert.deepEqual(

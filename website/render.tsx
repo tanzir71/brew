@@ -47,7 +47,7 @@ const links: Record<string, string> = {
   'For agents': '#agents',
   Compare: '#compare',
   GitHub: github,
-  'Live demo': './demo/',
+  'Open Brew': './browser/',
   Compose: '#compose',
   'llms.txt': './llms.txt',
   Privacy: '#privacy',
@@ -154,7 +154,10 @@ function pageNode(
     if (id === '18:26') tag = 'h1';
     if (headings.has(id)) tag = 'h2';
     const isNav = section === 'navigation' || section === 'footer';
-    if ((isNav && links[label] && tag === 'p') || name.startsWith('Button/')) {
+    if (
+      (isNav && links[label] && tag === 'p' && !parentName.startsWith('Button/')) ||
+      name.startsWith('Button/')
+    ) {
       tag = 'a';
       props.href =
         links[label] ??
@@ -208,7 +211,6 @@ function pageNode(
   if (id === '19:926')
     children =
       'Run in this browser, on your own server or Cloudflare, or publish a read-only Brew on GitHub Pages. Shared hosting is in development. Your data stays yours.';
-  if (id === '21:603') children = 'Open the demo, or run your own Brew. No sign-up.';
   if (tag === 'p' && label === 'npx brew-reader') children = 'git clone …/brew';
   if (id === '19:958') children = 'Ready in 10 seconds';
   if (id === '19:959') {
@@ -251,7 +253,7 @@ body =
   '</main>' +
   body.slice(footerStart);
 const html = `<!doctype html>
-<html lang="en" data-resolved-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Brew — Your calm daily paper</title><meta name="description" content="An open-source reader for feeds and newsletters. Daily Brews, unlimited rules, app sync and scoped agent tools. Run your own on Node or Cloudflare."><meta name="theme-color" content="#f7f5f1"><link rel="canonical" href="https://tanzir71.github.io/brew/"><link rel="describedby" href="./llms.txt" type="text/plain"><link rel="alternate" href="./index.md" type="text/markdown"><meta property="og:title" content="Brew — Your calm daily paper"><meta property="og:description" content="Your feeds and newsletters, made into one calm daily paper."><meta property="og:image" content="https://tanzir71.github.io/brew/og.png"><link rel="icon" href="./favicon.svg" type="image/svg+xml"><link rel="preload" href="./fonts/newsreader-latin.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="./fonts/instrument-sans-latin.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="./site.css"><script src="./site.js" defer></script></head><body><a class="skip-link" href="#main">Skip to content</a>${body}<dialog id="privacy" aria-labelledby="privacy-title"><h2 id="privacy-title">Your reading stays yours.</h2><p>This site has no analytics, cookies or third-party requests. The demo uses canned data; nothing is saved after you close it.</p><form method="dialog"><button class="brew-button brew-button--secondary brew-button--md">Close</button></form></dialog></body></html>`;
+<html lang="en" data-resolved-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Brew — Your calm daily paper</title><meta name="description" content="An open-source reader for feeds and newsletters. Daily Brews, unlimited rules, app sync and scoped agent tools. Run your own on Node or Cloudflare."><meta name="theme-color" content="#f7f5f1"><link rel="canonical" href="https://tanzir71.github.io/brew/"><link rel="describedby" href="./llms.txt" type="text/plain"><link rel="alternate" href="./index.md" type="text/markdown"><meta property="og:title" content="Brew — Your calm daily paper"><meta property="og:description" content="Your feeds and newsletters, made into one calm daily paper."><meta property="og:image" content="https://tanzir71.github.io/brew/og.png"><link rel="icon" href="./favicon.svg" type="image/svg+xml"><link rel="preload" href="./fonts/newsreader-latin.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="./fonts/instrument-sans-latin.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="./site.css"><script src="./site.js" defer></script></head><body><a class="skip-link" href="#main">Skip to content</a>${body}<dialog id="privacy" aria-labelledby="privacy-title"><h2 id="privacy-title">Your reading stays yours.</h2><p>This site has no analytics or third-party requests. Brew saves your library in this browser. Bookmark it to return to the same library. Export a .brew backup before clearing site data.</p><form method="dialog"><button class="brew-button brew-button--secondary brew-button--md">Close</button></form></dialog></body></html>`;
 const css = await compile(await readFile('website/site.css', 'utf8'), {
   base: path.resolve('website'),
   onDependency() {},

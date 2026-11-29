@@ -72,7 +72,7 @@ assert(
   home.includes(`href="./site.css?v=${stylesheetVersion}"`),
   'The landing must request its current stylesheet version.',
 );
-for (const phrase of ['on your own server or Cloudflare', 'in development', './demo/'])
+for (const phrase of ['on your own server or Cloudflare', 'in development', './browser/'])
   assert(home.includes(phrase), phrase);
 for (const stale of [
   'briefs coming soon',

@@ -94,7 +94,7 @@ export default function Hero() {
         <div
           className="bg-[var(--brew-text-primary)] content-stretch flex gap-[6px] h-[36px] items-center justify-center px-[14px] relative rounded-[8px] shrink-0"
           data-node-id="18:31"
-          data-name="Button/Try the live demo"
+          data-name="Button/Open Brew"
         >
           <div className="relative shrink-0 size-[16px]" data-node-id="I18:31;6:4" data-name="Icon">
             <img alt="" className="figma-asset" src={imgIcon} />
@@ -104,7 +104,7 @@ export default function Hero() {
             data-node-id="I18:31;6:6"
             style={{ fontVariationSettings: '"wdth" 100' }}
           >
-            Try the live demo
+            Open Brew
           </p>
         </div>
         <div

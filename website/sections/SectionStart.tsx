@@ -21,7 +21,7 @@ export default function SectionStart() {
         data-node-id="21:603"
         style={{ fontVariationSettings: '"wdth" 100' }}
       >
-        Open the demo, or run Brew right here in your browser. No sign-up.
+        No sign-up. Your library stays in this browser.
       </p>
       <div className="h-[32px] relative shrink-0 w-[10px]" data-node-id="21:604" data-name="Gap" />
       <div
@@ -32,7 +32,7 @@ export default function SectionStart() {
         <div
           className="bg-[var(--brew-text-primary)] content-stretch flex gap-[6px] h-[36px] items-center justify-center px-[14px] relative rounded-[8px] shrink-0"
           data-node-id="21:606"
-          data-name="Button/Try the live demo"
+          data-name="Button/Open Brew"
         >
           <div
             className="relative shrink-0 size-[16px]"
@@ -46,13 +46,13 @@ export default function SectionStart() {
             data-node-id="I21:606;6:6"
             style={{ fontVariationSettings: '"wdth" 100' }}
           >
-            Try the live demo
+            Open Brew
           </p>
         </div>
         <div
           className="bg-[var(--brew-bg-surface)] border border-[var(--brew-border-strong)] border-solid content-stretch flex gap-[6px] h-[36px] items-center justify-center px-[14px] relative rounded-[8px] shrink-0"
           data-node-id="21:612"
-          data-name="Button/Start in this browser"
+          data-name="Button/Run it anywhere"
         >
           <div
             className="relative shrink-0 size-[16px]"
@@ -66,7 +66,7 @@ export default function SectionStart() {
             data-node-id="I21:612;6:14"
             style={{ fontVariationSettings: '"wdth" 100' }}
           >
-            Start in this browser
+            Run it anywhere
           </p>
         </div>
       </div>

@@ -44,7 +44,7 @@ export default function Footer() {
           data-node-id="21:629"
           style={{ fontVariationSettings: '"wdth" 100' }}
         >
-          Live demo
+          Open Brew
         </p>
         <p
           className="font-[family-name:var(--brew-font-ui)] font-normal leading-[19px] relative shrink-0 text-[color:var(--brew-text-soft)]"
