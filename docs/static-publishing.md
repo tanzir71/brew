@@ -14,9 +14,8 @@ node packages/cli/bin/brew-reader.mjs publish --database data/brew.db --out site
 ```
 
 After installing a built `brew-reader` package, the equivalent command is
-`brew publish`. The new publisher is included in version 0.1.2; versions 0.1.0
-and 0.1.1 only provide Cloudflare deployment. Until 0.1.2 is released, use the
-source checkout or its locally packed tarball.
+`brew publish`. The publisher is available in the released `brew-reader@0.1.2`
+package. Versions 0.1.0 and 0.1.1 only provide Cloudflare deployment.
 
 In the Node app, enable **Public page** in Compose → Schedule & delivery for
 each Brew you want to publish. Publication defaults off. `--brew ID` selects
