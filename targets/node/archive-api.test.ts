@@ -9,7 +9,7 @@ import type { FastifyInstance } from 'fastify';
 import { createHash } from 'node:crypto';
 import { createBrewArchive, readBrewArchive } from '../../packages/core/src/archive.js';
 
-async function fixture(limit?: number) {
+async function fixture(limit?: number, configured = false) {
   const directory = mkdtempSync(path.join(tmpdir(), 'brew-archive-api-'));
   const filename = path.join(directory, 'library.db');
   const database = openDatabase(filename),
@@ -20,17 +20,36 @@ async function fixture(limit?: number) {
   source.sqlite.exec(
     "INSERT INTO feeds(id,url,title,kind) VALUES(9,'mailto:private@example.test','Private letter','newsletter');INSERT INTO articles(id,feed_id,guid,url,title,content_html,raw_html,published_at,hash,read_at,starred_at) VALUES(99,9,'new','https://private.test/story','Imported letter','<p>After import</p>','<p>Private original</p>',2000,'new',3000,4000);",
   );
+  if (configured)
+    source.sqlite.exec(
+      "INSERT INTO inbound_addresses(address,mechanism,active) VALUES('source@letters.example.test','webhook',1)",
+    );
+  const hostOptions = configured
+    ? {
+        publicUrl: 'https://brew.example.test',
+        inbound: {
+          kind: 'mailgun' as const,
+          address: 'owner@letters.example.test',
+          signingKey: 'archive-fixture-private-signing-key',
+        },
+      }
+    : {};
+  const headers: Record<string, string> = configured
+    ? { origin: 'https://brew.example.test', host: 'brew.example.test' }
+    : { origin: 'http://localhost' };
   const bytes = await exportNodeArchive(source, {
     createdAt: '2026-11-28T12:00:00.000Z',
     preferences: { theme: 'dark' },
   });
   source.close();
-  let app = await createApp({ database, logger: false, archiveMaxUploadBytes: limit });
+  let app = await createApp({
+    ...hostOptions,
+    database,
+    logger: false,
+    archiveMaxUploadBytes: limit,
+  });
   await app.ready();
-  const upload = async (
-    headers: Record<string, string> = { origin: 'http://localhost' },
-    file = bytes,
-  ) => {
+  const upload = async (ownerHeaders: Record<string, string> = headers, file = bytes) => {
     const form = new FormData();
     form.set('file', new Blob([new Uint8Array(file)]), 'private-library.brew');
     form.set('preferences', JSON.stringify({ theme: 'light' }));
@@ -41,7 +60,7 @@ async function fixture(limit?: number) {
     return app.inject({
       method: 'POST',
       url: '/api/archive/review',
-      headers: { 'content-type': request.headers.get('content-type')!, ...headers },
+      headers: { 'content-type': request.headers.get('content-type')!, ...ownerHeaders },
       payload: Buffer.from(await request.arrayBuffer()),
     });
   };
@@ -51,12 +70,16 @@ async function fixture(limit?: number) {
     },
     bytes,
     database,
+    filename,
+    headers,
     upload,
+    get: (url: string) => app.inject({ url, headers }),
     post: (url: string, payload: unknown = {}) =>
-      app.inject({ method: 'POST', url, headers: { origin: 'http://localhost' }, payload }),
+      app.inject({ method: 'POST', url, headers, payload }),
     restart: async () => {
       await app.close();
       app = await createApp({
+        ...hostOptions,
         database: openDatabase(filename),
         logger: false,
         archiveMaxUploadBytes: limit,
@@ -213,6 +236,123 @@ it('rejects cross-site, missing-origin, rebound-host and scoped-credential archi
     await f.close();
   }
 });
+
+it('keeps configured host activation in the imported snapshot and preserves exact Undo across process restart', async () => {
+  const f = await fixture(undefined, true);
+  try {
+    const before = await archive(await f.post('/api/archive/export'));
+    const review = (await f.upload()).json();
+    const response = await f.post(`/api/archive/${review.id}/confirm`, { confirm: true });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ status: 'complete', canUndo: true });
+    expect(response.json().restartRequired).toBeUndefined();
+    const imported = await archive(await f.post('/api/archive/export'));
+    const addresses = imported.rows.tables.find((table) => table.name === 'inbound_addresses')!;
+    const addressIndex = addresses.columns.indexOf('address'),
+      activeIndex = addresses.columns.indexOf('active');
+    expect(addresses.rows.map((row) => [row[addressIndex], row[activeIndex]]).sort()).toEqual([
+      ['owner@letters.example.test', 1],
+      ['source@letters.example.test', 0],
+    ]);
+    await f.restart();
+    expect((await f.get(`/api/archive/${review.id}`)).json().canUndo).toBe(true);
+    expect((await archive(await f.post('/api/archive/export'))).rows).toEqual(imported.rows);
+    expect((await f.post(`/api/archive/${review.id}/undo`)).json()).toMatchObject({
+      status: 'undone',
+    });
+    expect((await archive(await f.post('/api/archive/export'))).rows).toEqual(before.rows);
+  } finally {
+    await f.close();
+  }
+});
+
+const failConfiguredActivation = (database: ReturnType<typeof openDatabase>) =>
+  database.sqlite.exec(
+    "CREATE TRIGGER fail_archive_activation BEFORE UPDATE OF active ON inbound_addresses WHEN OLD.address='source@letters.example.test' BEGIN SELECT RAISE(ABORT,'injected host activation failure'); END",
+  );
+
+it('reports a committed failed activation honestly, gates normal services and manual claims, and keeps owner download and Undo usable', async () => {
+  const f = await fixture(undefined, true);
+  try {
+    const before = await archive(await f.post('/api/archive/export'));
+    const review = (await f.upload()).json();
+    failConfiguredActivation(f.database);
+    const response = await f.post(`/api/archive/${review.id}/confirm`, { confirm: true });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ status: 'complete', restartRequired: true });
+    expect((await f.get('/api/articles/99')).statusCode).toBe(503);
+    expect((await f.get('/api/capabilities')).statusCode).toBe(503);
+    const receipt = await f.get(`/api/archive/${review.id}`);
+    const identity = await f.get('/api/archive/client-state/identity');
+    expect(identity.statusCode).toBe(200);
+    const epoch = String(identity.headers['x-brew-library-epoch']);
+    expect(receipt.json()).toMatchObject({
+      status: 'complete',
+      canUndo: true,
+      restartRequired: true,
+    });
+    expect((await f.get('/api/archive/recent')).json()).toEqual(receipt.json());
+    expect((await f.post(`/api/archive/${review.id}/confirm`, { confirm: true })).json()).toEqual(
+      receipt.json(),
+    );
+    for (const [url, payload] of [
+      [`/api/archive/${review.id}/recover`, { epoch, status: 'complete' }],
+      ['/api/archive/repair', { epoch, id: 'a'.repeat(32) }],
+    ] as const) {
+      const blocked = await f.post(url, payload);
+      expect(blocked.statusCode).toBe(409);
+      expect(blocked.json().error).toMatch(/Restart Brew/);
+    }
+    expect((await archive(await f.get(`/api/archive/${review.id}/previous.brew`))).rows).toEqual(
+      before.rows,
+    );
+    const restored = await f.post(`/api/archive/${review.id}/undo`);
+    expect(restored.statusCode).toBe(200);
+    expect(restored.json()).toMatchObject({ status: 'undone' });
+    expect(restored.json().restartRequired).toBeUndefined();
+    expect((await f.get('/api/articles/42')).json().title).toBe('Previous story');
+    expect((await archive(await f.post('/api/archive/export'))).rows).toEqual(before.rows);
+    expect(JSON.stringify(receipt.json())).not.toContain('archive-fixture-private-signing-key');
+  } finally {
+    await f.close();
+  }
+});
+
+for (const newerWrite of [false, true])
+  it(`restarts after failed host activation and ${newerWrite ? 'protects a newer personal write' : 'retains conditional Undo'}`, async () => {
+    const f = await fixture(undefined, true);
+    try {
+      const before = await archive(await f.post('/api/archive/export'));
+      const review = (await f.upload()).json();
+      failConfiguredActivation(f.database);
+      const failed = (await f.post(`/api/archive/${review.id}/confirm`, { confirm: true })).json();
+      expect(failed.restartRequired).toBe(true);
+      const current = openDatabase(f.filename);
+      try {
+        current.sqlite.exec('DROP TRIGGER fail_archive_activation');
+        if (newerWrite) current.sqlite.exec('UPDATE articles SET read_at=5555 WHERE id=99');
+      } finally {
+        current.close();
+      }
+      await f.restart();
+      const receipt = (await f.get(`/api/archive/${review.id}`)).json();
+      expect(receipt.restartRequired).toBeUndefined();
+      expect(receipt.canUndo).toBe(!newerWrite);
+      expect(receipt.expiresAt).toBe(failed.expiresAt);
+      expect((await f.get('/api/articles/99')).json().title).toBe('Imported letter');
+      expect((await archive(await f.get(`/api/archive/${review.id}/previous.brew`))).rows).toEqual(
+        before.rows,
+      );
+      const undo = await f.post(`/api/archive/${review.id}/undo`);
+      expect(undo.statusCode).toBe(newerWrite ? 409 : 200);
+      if (!newerWrite)
+        expect((await archive(await f.post('/api/archive/export'))).rows).toEqual(before.rows);
+      else
+        expect((await f.get('/api/articles/99')).json().readAt).toBe(new Date(5555).toISOString());
+    } finally {
+      await f.close();
+    }
+  });
 it('reports invalid files, upload limits, bad preferences, cancellation and stale reviews without replacing the live library', async () => {
   const f = await fixture();
   try {

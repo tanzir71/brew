@@ -44,6 +44,12 @@ Connections configured outside SQLite stay with their host. For example, SMTP,
 IMAP, Access and Worker bindings may need setup after moving. Importing an
 archive does not provision those services or create accounts.
 
+Node keeps host activation and a pending import's Undo consistent across restart.
+It updates that recovery snapshot only if the complete library still matches the
+saved import before startup. A newer personal-data edit still prevents Undo, and
+restart never extends the original Undo deadline. If activation fails after the
+import commits, owner recovery and previous-library downloads remain available.
+
 If an older transfer is still open after the library changes again, **Open current
 library** retires that browser's stale recovery step and preserves its current
 browser values. Choose which browser data to use before library views reopen.

@@ -7,6 +7,7 @@ import type { OutboundMailPort } from '../../../packages/core/src/types/delivery
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { fileURLToPath } from 'node:url';
+import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { securityHeaders } from '../../../packages/api/src/app.js';
 import type { Hono } from 'hono';
@@ -18,6 +19,8 @@ import type { NodeInboundConfig } from './inbound-config.js';
 import { createNodeRuntime, type NodeRuntime } from './runtime.js';
 import { NodeArchiveOwner } from './ports/archive-owner.js';
 import { ArchiveError, type ArchiveReceipt } from '../../../packages/core/src/archive.js';
+import { ArchiveJournal } from '../../../packages/db/src/archive-journal.js';
+import { nativeArchiveSql } from './ports/archive.js';
 import type { ApiServices } from '../../../packages/api/src/ports.js';
 
 export function nodeServices(app: FastifyInstance): ApiServices {
@@ -199,7 +202,22 @@ export async function createApp(
       archiveMaxUploadBytes,
       () => transitionNeedsRestart,
     );
-  runtime = createNodeRuntime(database, { ...runtimeOptions, archives });
+  const initialize = () => createNodeRuntime(database, { ...runtimeOptions, archives });
+  runtime = archives
+    ? database.sqlite.transaction(() => {
+        const journal = new ArchiveJournal(
+          nativeArchiveSql(database.sqlite),
+          () => options.clock?.now().getTime() ?? Date.now(),
+          () => randomBytes(16).toString('hex'),
+        );
+        const receipt = journal.recent();
+        const next = initialize();
+        // Reconcile host activation only when every personal row and sequence
+        // still matched the saved import before startup.
+        if (receipt?.status === 'complete' && receipt.canUndo) journal.activated(receipt.id);
+        return next;
+      })()
+    : initialize();
   app.decorate('brewServices', { getter: () => runtime.services });
   mountApi(
     app,

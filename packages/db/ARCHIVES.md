@@ -56,6 +56,14 @@ Undo window. Target-owned activation settings join the after-snapshot before
 the success response. Article/letter/Brew/preview reading surfaces sanitize HTML
 again at the DOM; archived display content and raw originals stay unchanged.
 
+Initial Node startup checks the current complete receipt's exact rows and
+sequence high-water marks before constructing the runtime. In one native
+transaction, reconcile legitimate host activation with its saved after image
+only when that pre-startup comparison permits Undo. Never reconcile over a newer
+personal write or a recovery-only/expired receipt, and never reset its deadline.
+Activating an existing inbound address uses UPDATE rather than a conflicting
+AUTOINCREMENT upsert, so repeated startup and Undo do not advance its sequence.
+
 Browser transfer runs in the owning page, outside the worker whose HTTP and fetch
 operations must drain. After admission it retires the old public database wrapper,
 rebinds the connection identity while keeping its Web Lock, and opens a fresh
