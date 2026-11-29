@@ -68,6 +68,16 @@ export type BrewCandidateRow = Omit<BrewCandidate, 'content'> & {
   feedKind: string;
   cleaningJson: string | null;
 };
+function featuredQuery(query: BrewItemQuery, clauses: string[], params: Array<number | string>) {
+  if (!query.featured) return;
+  if (query.brewConfigId === undefined) clauses.push('a.featured_in_brew=1');
+  else {
+    clauses.push(
+      '(a.featured_in_brew=1 OR EXISTS(SELECT 1 FROM article_brew_features bf WHERE bf.article_id=a.id AND bf.brew_config_id=?))',
+    );
+    params.push(query.brewConfigId);
+  }
+}
 export function compositionItemsQuery(query: BrewItemQuery): SqlQuery | null {
   const clauses = [
     'a.hidden=0',
@@ -110,7 +120,7 @@ export function compositionItemsQuery(query: BrewItemQuery): SqlQuery | null {
     params.push(query.tagId);
   }
   if (query.starred) clauses.push('a.starred_at IS NOT NULL');
-  if (query.featured) clauses.push('a.featured_in_brew=1');
+  featuredQuery(query, clauses, params);
   if (query.publishedSince !== undefined) {
     clauses.push('a.published_at>=?');
     params.push(query.publishedSince);
@@ -170,7 +180,7 @@ export function legacyBrewItemsQuery(query: BrewItemQuery): SqlQuery {
     params.push(query.tagId);
   }
   if (query.starred) clauses.push('a.starred_at IS NOT NULL');
-  if (query.featured) clauses.push('a.featured_in_brew = 1');
+  featuredQuery(query, clauses, params);
   if (query.publishedSince !== undefined) {
     clauses.push('a.published_at >= ?');
     params.push(query.publishedSince);

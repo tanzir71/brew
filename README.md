@@ -225,6 +225,11 @@ including Compose, Rules/logs, feed health/hidden articles, Newsletters lists,
 instance capabilities and empty states. Alternate links retain selection/filter
 state. These reads export saved state, omit credentials and never commit a draft
 or execute its actions. Saved rule and feed audit URLs also survive reload.
+Rules can feature matching articles in a chosen Brew. Choose **All Brews** to keep
+the original global behavior; use **Featured by rules** as a section source in Compose.
+Highlighted articles name the rule that changed them and offer **Edit rule**.
+Deleting a destination leaves its saved rule visible for correction. Applying a rule
+to existing articles supports confirmation and Undo, including its Brew destinations.
 Legacy `hero` and `list` layout names remain readable during the v2 migration.
 Compose at `/b/<brew id>/compose` edits v2 sections with serial autosave,
 multiple library sources, layouts, depth, image/unread options, Rules-grade

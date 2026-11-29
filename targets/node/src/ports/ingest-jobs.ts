@@ -8,7 +8,14 @@ import {
   type IngestJobsPort,
   type IngestProcessingState,
 } from '../../../../packages/core/src/ingest-processing.js';
-import { actionFailure } from '../../../../packages/core/src/rule-actions.js';
+import {
+  actionFailure,
+  reconcileMissingBrewTargets,
+} from '../../../../packages/core/src/rule-actions.js';
+import {
+  missingBrewCommit,
+  ruleBrewTargetsQuery,
+} from '../../../../packages/db/src/rule-mutations.js';
 import {
   claimIngestJob,
   ingestCheckpointQueries,
@@ -65,6 +72,22 @@ export class NodeIngestJobs implements IngestJobsPort {
     } catch (error) {
       if (error instanceof Error && error.message.includes('brew_ingest_lease'))
         throw new IngestLeaseLost('Ingestion processing ownership changed.');
+      const commit = effects.commit;
+      if (missingBrewCommit(commit, error)) {
+        const query = ruleBrewTargetsQuery(commit);
+        const available = this.database.sqlite.prepare(query.sql).all(...query.values) as {
+          id: number;
+        }[];
+        if (
+          reconcileMissingBrewTargets(
+            commit,
+            available.map((row) => row.id),
+          )
+        ) {
+          this.run(ingestCheckpointQueries(job, next, effects, now, until));
+          return null;
+        }
+      }
       if (
         !effects.tag ||
         (!(error instanceof TypeError) &&

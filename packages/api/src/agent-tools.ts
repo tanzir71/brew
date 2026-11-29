@@ -32,11 +32,12 @@ const condition = z.strictObject({
 const ruleAction = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('highlight'), color: z.string().min(1).max(100) }),
   z.strictObject({ type: z.literal('webhook'), url: z.string().min(1).max(8000) }),
+  z.strictObject({ type: z.literal('feature_in_brew'), brewConfigId: id.optional() }),
   ...(['add_tag', 'remove_tag'] as const).map((type) =>
     z.strictObject({ type: z.literal(type), tag: z.string().min(1).max(100) }),
   ),
-  ...(['star', 'mark_read', 'hide', 'feature_in_brew', 'exclude_from_brew', 'notify'] as const).map(
-    (type) => z.strictObject({ type: z.literal(type) }),
+  ...(['star', 'mark_read', 'hide', 'exclude_from_brew', 'notify'] as const).map((type) =>
+    z.strictObject({ type: z.literal(type) }),
   ),
 ]);
 const draft = z.strictObject({

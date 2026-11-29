@@ -15,7 +15,13 @@ import type {
 import type { RuleRecord } from './types/rules.js';
 import { duplicateArticleIds } from './ingest-duplicates.js';
 import { matchesRule } from './rule-matching.js';
-import { actionFailure, changeArticle, externalRuleAction } from './rule-actions.js';
+import {
+  actionFailure,
+  changeArticle,
+  externalRuleAction,
+  checkFeatureTarget,
+  actionSuccess,
+} from './rule-actions.js';
 import { PollInterruptedError } from './feed-polling.js';
 
 export const INGEST_LEASE_MS = 16 * 60_000;
@@ -266,8 +272,9 @@ export class IngestProcessingService {
       return true;
     }
     try {
+      await checkFeatureTarget(action, this.rules);
       changeArticle(action, actions.changes, this.clock);
-      actions.results.push({ type: action.type, ok: true });
+      actions.results.push(actionSuccess(action));
     } catch (error) {
       actions.results.push(actionFailure(action, error));
     }

@@ -46,8 +46,10 @@ export function sectionSourceQuery(
   source: BrewSourceRef,
   when: Date,
   search?: { query: string },
+  brewConfigId?: number,
 ): BrewItemQuery {
   return {
+    ...(source.kind === 'featured' && brewConfigId !== undefined ? { brewConfigId } : {}),
     newsletters:
       source.kind === 'newsletters'
         ? { senderIds: source.senderIds, tagIds: source.tagIds }

@@ -125,7 +125,9 @@ test('Read actions, scoped bulk undo, contents and archived editions work by key
   await page.getByRole('button', { name: 'Read yesterday’s' }).click();
   await expect(page).toHaveURL('/b/1/213');
   await page.reload();
-  await expect(page.getByText(/No\. 213$/)).toBeVisible();
+  const editionDate = page.getByText(/No\. 213$/).filter({ visible: true });
+  await expect(editionDate).toHaveCount(1);
+  await expect(editionDate).toBeVisible();
   await page.getByRole('button', { name: 'Next Brew', exact: true }).click();
   await expect(page).toHaveURL('/b/1/214');
   await page.getByRole('button', { name: 'Mark all read', exact: true }).click();

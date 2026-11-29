@@ -291,7 +291,9 @@ export class ScheduledBrewProcessor {
       const section = request.config.sections[state.index];
       if (!section)
         return this.freeze(job, { configName: request.config.name, sections: state.sections });
-      const items = legacyBrewItems(await this.storage.items(legacyBrewQuery(section, when)));
+      const items = legacyBrewItems(
+        await this.storage.items(legacyBrewQuery(section, when, request.config.id)),
+      );
       await this.save(job, {
         ...state,
         index: state.index + 1,
@@ -399,7 +401,7 @@ export class ScheduledBrewProcessor {
       const query =
         source.kind === 'saved_search' && !search
           ? null
-          : sectionSourceQuery(section, source, when, search);
+          : sectionSourceQuery(section, source, when, search, config.id);
       const at = this.clock.now().getTime(),
         next = { ...state, source: state.source + 1 };
       await this.jobs.captureSource(job, query, when.getTime(), next, at, at + SCHEDULE_LEASE_MS);

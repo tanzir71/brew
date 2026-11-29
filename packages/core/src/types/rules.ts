@@ -13,7 +13,7 @@ export type RuleAction =
   | { type: 'mark_read' }
   | { type: 'hide' }
   | { type: 'highlight'; color: string }
-  | { type: 'feature_in_brew' }
+  | { type: 'feature_in_brew'; brewConfigId?: number }
   | { type: 'exclude_from_brew' }
   | { type: 'notify' }
   | { type: 'webhook'; url: string };

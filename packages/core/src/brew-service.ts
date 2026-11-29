@@ -54,15 +54,15 @@ export class BrewService extends BrewCompositionService {
       configName: config.name,
       sections: config.sections.map((section) => ({
         ...section,
-        items: this.items(section, now),
+        items: this.items(section, now, configId),
       })),
     };
     const id = this.legacyStorage.save(configId, payload);
     this.legacyStorage.prune(configId, 30);
     return this.snapshot(id)! as BrewSnapshot;
   }
-  private items(section: BrewSection, now: Date): BrewItem[] {
-    return legacyBrewItems(this.legacyStorage.items(legacyBrewQuery(section, now)));
+  private items(section: BrewSection, now: Date, configId: number): BrewItem[] {
+    return legacyBrewItems(this.legacyStorage.items(legacyBrewQuery(section, now, configId)));
   }
   history(configId: number): BrewIssue[] {
     return this.legacyStorage.historyIds(configId).map((id) => this.snapshot(id)!);

@@ -47,6 +47,26 @@
   margin-left: auto;
   color: var(--brew-accent-default);
 }
+.article-pane-rule .brew-exported-icon {
+  flex-shrink: 0;
+  color: var(--brew-status-positive);
+}
+.rules-editor .rules-sentence select.rules-feature-target {
+  appearance: none;
+  width: auto;
+  max-width: 240px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--brew-border-strong);
+  background: var(--brew-bg-surface);
+  color: var(--brew-text-primary);
+  font: 500 13px/16px var(--brew-font-ui);
+}
+.rules-editor .rules-sentence select.rules-feature-target:focus-visible {
+  outline: 2px solid var(--brew-text-primary);
+  outline-offset: 2px;
+}
 .article-pane-byline > span:last-child {
   color: var(--brew-text-caption);
 }

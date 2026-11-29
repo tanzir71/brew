@@ -646,7 +646,9 @@ test('an agent changes browser settings through native links, reloads reading ch
     await reading.getByLabel('Reader font', { exact: true }).selectOption('sans');
     await reading.getByLabel('Reader width', { exact: true }).selectOption('wide');
     await reading.getByLabel('Reader line height', { exact: true }).selectOption('compact');
-    await expect(reading.getByRole('region',{name:'Preferences result',exact:true})).toContainText('Reader line height saved in this browser.');
+    await expect(
+      reading.getByRole('region', { name: 'Preferences result', exact: true }),
+    ).toContainText('Reader line height saved in this browser.');
     await page.reload();
     await expect(reading.getByLabel('Reader font', { exact: true })).toHaveValue('sans');
     await expect(reading.getByLabel('Reader width', { exact: true })).toHaveValue('wide');
@@ -1524,7 +1526,10 @@ test('an agent follows Brew rule attribution and retained rule query bookmarks t
       scope: { feedIds: [story.feedId] },
       matchType: 'all',
       conditions: [{ field: 'title', operator: 'contains', value: story.title }],
-      actions: [{ type: 'highlight', color: '#a0471d' }, { type: 'feature_in_brew' }],
+      actions: [
+        { type: 'highlight', color: '#a0471d' },
+        { type: 'feature_in_brew', brewConfigId: f.morning.id },
+      ],
       stopProcessing: false,
     });
     await rules.evaluateArticle(story.id);

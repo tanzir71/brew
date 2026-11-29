@@ -48,10 +48,12 @@ const tabs = ['Feeds', 'Folders', 'Tags', 'Newsletters', 'Searches', 'Rules', 'S
 const importActions = ['import_opml'] as const;
 export function SourcePicker({
   section,
+  brewConfigId,
   onApply,
   onClose,
 }: {
   section: BrewSection;
+  brewConfigId?: number;
   onApply: (sources: BrewSourceRef[]) => void;
   onClose: () => void;
 }) {
@@ -361,7 +363,7 @@ export function SourcePicker({
                   {
                     id: 'featured:',
                     name: 'Featured by rules',
-                    caption: `${rules.data?.filter((rule) => rule.enabled && rule.actions.some((action) => action.type === 'feature_in_brew')).length ?? 0} enabled feature rules`,
+                    caption: `${rules.data?.filter((rule) => rule.enabled && rule.actions.some((action) => action.type === 'feature_in_brew' && (action.brewConfigId === undefined || brewConfigId === undefined || action.brewConfigId === brewConfigId))).length ?? 0} enabled feature rules`,
                     source: { kind: 'featured' },
                   },
                 ]

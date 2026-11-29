@@ -67,7 +67,7 @@ export class CompositionPreview {
             continue;
           }
           const rows = await this.storage.compositionItems(
-            sectionSourceQuery(section, source, when, search),
+            sectionSourceQuery(section, source, when, search, configId),
           );
           for (const row of rows) if (row.publishedAt <= when.getTime()) unique.set(row.id, row);
         }

@@ -45,7 +45,9 @@ export class AsyncBrewService extends BrewCompositionService {
     for (const section of config.sections) {
       sections.push({
         ...section,
-        items: legacyBrewItems(await this.asyncStorage.items(legacyBrewQuery(section, now))),
+        items: legacyBrewItems(
+          await this.asyncStorage.items(legacyBrewQuery(section, now, config.id)),
+        ),
       });
     }
     const payload = { configName: config.name, sections };

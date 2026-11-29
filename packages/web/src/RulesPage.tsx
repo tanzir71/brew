@@ -72,8 +72,8 @@ const actionLabels: Record<RuleAction['type'], string> = {
   mark_read: 'mark it read',
   hide: 'hide it',
   highlight: 'highlight it',
-  feature_in_brew: 'feature it in the Brew',
-  exclude_from_brew: 'exclude it from the Brew',
+  feature_in_brew: 'feature it in',
+  exclude_from_brew: 'exclude it from Brews',
   notify: 'notify me',
   webhook: 'send a webhook',
 };
@@ -129,6 +129,13 @@ export function RulesPage() {
     queryFn: ({ signal }) => json<ReaderNavigation>('/api/reader/navigation', { signal }),
     retry: false,
   });
+  const brewList = useQuery({
+    queryKey: ['brew-configs'],
+    queryFn: ({ signal }) =>
+      json<Array<{ id: number; name: string }>>('/api/brew-configs', { signal }),
+    retry: false,
+  });
+  const brews = brewList.data ?? [];
   const rules = ruleList.data ?? [];
   const navigation = navigationQuery.data ?? emptyNavigation;
   const [selection, setSelection] = useState(() => ({
@@ -537,8 +544,7 @@ export function RulesPage() {
                         <strong className="truncate text-sm">{rule.name}</strong>
                       </span>
                       <span className="mt-1 block text-xs text-soft">
-                        {rule.conditions.length} condition{rule.conditions.length === 1 ? '' : 's'}{' '}
-                        · {rule.actions.length} action{rule.actions.length === 1 ? '' : 's'}
+                        {ruleSummary(rule.actions, brews)}
                       </span>
                       <span className="mt-1 block text-[11px] text-muted">
                         {rule.hits24h ?? 0} hits / 24 h · {rule.hits30d ?? 0} / 30 d
@@ -753,7 +759,7 @@ export function RulesPage() {
                           onChange={(event) =>
                             setAction(
                               index,
-                              defaultAction(event.target.value as RuleAction['type']),
+                              defaultAction(event.target.value as RuleAction['type'], brews[0]?.id),
                             )
                           }
                           className={inputClass}
@@ -764,7 +770,14 @@ export function RulesPage() {
                             </option>
                           ))}
                         </SentenceTokenSelect>
-                        <ActionValue action={action} onChange={(next) => setAction(index, next)} />
+                        <ActionValue
+                          action={action}
+                          onChange={(next) => setAction(index, next)}
+                          brews={brews}
+                          brewsLoading={brewList.isPending}
+                          brewsError={brewList.isError}
+                          retryBrews={() => void brewList.refetch()}
+                        />
                         <button
                           type="button"
                           aria-label={`Remove action ${index + 1}`}
@@ -1114,19 +1127,91 @@ export function RulesPage() {
   );
 }
 
-function defaultAction(type: RuleAction['type']): RuleAction {
+function ruleSummary(actions: RuleAction[], brews: Array<{ id: number; name: string }>) {
+  const feature = actions.find((action) => action.type === 'feature_in_brew');
+  const leading =
+    actions.find((action) => action.type === 'highlight') ??
+    actions.find((action) => action.type !== 'feature_in_brew');
+  const label = (action: RuleAction) => {
+    if (action.type === 'feature_in_brew')
+      return `feature in ${action.brewConfigId === undefined ? 'all Brews' : (brews.find((b) => b.id === action.brewConfigId)?.name ?? `Brew ${action.brewConfigId}`)}`;
+    return (
+      {
+        add_tag: 'Tag',
+        remove_tag: 'Remove tag',
+        star: 'Star',
+        mark_read: 'Mark read',
+        hide: 'Hide',
+        highlight: 'Highlight',
+        exclude_from_brew: 'Exclude from Brews',
+        notify: 'Notify',
+        webhook: 'Webhook',
+      } as const
+    )[action.type];
+  };
+  return (feature ? [...(leading ? [leading] : []), feature] : actions.slice(0, 2))
+    .map(label)
+    .join(' · ');
+}
+function defaultAction(type: RuleAction['type'], brewConfigId?: number): RuleAction {
   if (type === 'add_tag' || type === 'remove_tag') return { type, tag: '' };
   if (type === 'highlight') return { type, color: '#6e9278' };
   if (type === 'webhook') return { type, url: 'https://' };
+  if (type === 'feature_in_brew' && brewConfigId !== undefined) return { type, brewConfigId };
   return { type };
 }
 function ActionValue({
   action,
   onChange,
+  brews,
+  brewsLoading,
+  brewsError,
+  retryBrews,
 }: {
   action: RuleAction;
   onChange: (action: RuleAction) => void;
+  brews: Array<{ id: number; name: string }>;
+  brewsLoading: boolean;
+  brewsError: boolean;
+  retryBrews(): void;
 }) {
+  if (action.type === 'feature_in_brew')
+    return (
+      <>
+        <select
+          aria-label="Destination Brew"
+          data-brew-action="set-rule-brew"
+          className={`${inputClass} rules-feature-target`}
+          value={action.brewConfigId ?? ''}
+          disabled={brewsLoading || brewsError}
+          onChange={(event) =>
+            onChange(
+              event.target.value
+                ? { type: 'feature_in_brew', brewConfigId: Number(event.target.value) }
+                : { type: 'feature_in_brew' },
+            )
+          }
+        >
+          <option value="">All Brews</option>
+          {action.brewConfigId !== undefined &&
+            !brews.some((b) => b.id === action.brewConfigId) && (
+              <option value={action.brewConfigId} disabled>
+                Brew {action.brewConfigId} (unavailable)
+              </option>
+            )}
+          {brews.map((brew) => (
+            <option key={brew.id} value={brew.id}>
+              {brew.name}
+            </option>
+          ))}
+        </select>
+        {brewsError && (
+          <button type="button" className="brew-compact-control" onClick={retryBrews}>
+            Retry Brew list
+          </button>
+        )}
+      </>
+    );
   if (action.type === 'add_tag' || action.type === 'remove_tag')
     return (
       <input

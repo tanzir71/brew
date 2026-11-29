@@ -5,7 +5,11 @@ import type {
   SearchOptions,
   SearchRow,
 } from '../../../../packages/core/src/ports.js';
-import { searchQueries } from '../../../../packages/db/src/reader-queries.js';
+import {
+  searchQueries,
+  articleSummaryFields,
+  type ArticleSummaryRow,
+} from '../../../../packages/db/src/reader-queries.js';
 export class NodeSearch implements SearchPort {
   constructor(private readonly database: BrewDatabase) {}
   count(query: string, scope: SearchScope, options: SearchOptions) {
@@ -18,6 +22,8 @@ export class NodeSearch implements SearchPort {
     options: SearchOptions & { limit: number; offset: number },
   ): SearchRow[] {
     const plan = searchQueries(query, scope, options).page;
-    return this.database.sqlite.prepare(plan.sql).all(...plan.values) as SearchRow[];
+    return (this.database.sqlite.prepare(plan.sql).all(...plan.values) as ArticleSummaryRow[]).map(
+      articleSummaryFields,
+    );
   }
 }

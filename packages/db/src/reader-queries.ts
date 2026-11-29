@@ -1,5 +1,6 @@
 import type { ArticleSummary, ReaderNavigation } from '../../core/src/types/api.js';
 import type { SearchOptions, SearchScope } from '../../core/src/ports.js';
+import { articleRuleReferenceSql } from './article-rule-attribution.js';
 
 export const readerNewsletterVisibility =
   "(f.kind<>'newsletter' OR coalesce(json_extract(f.settings_json,'$.onlyInBrew'),0)<>1)";
@@ -18,7 +19,11 @@ export interface SqlQuery {
   sql: string;
   values: Array<string | number>;
 }
-export type ArticleSummaryRow = Omit<ArticleSummary, 'publishedAt' | 'readAt' | 'starredAt'> & {
+export type ArticleSummaryRow = Omit<
+  ArticleSummary,
+  'publishedAt' | 'readAt' | 'starredAt' | 'highlightedBy'
+> & {
+  highlightedBy?: string | null;
   publishedAt: number;
   readAt: number | null;
   starredAt: number | null;
@@ -26,12 +31,22 @@ export type ArticleSummaryRow = Omit<ArticleSummary, 'publishedAt' | 'readAt' | 
 export const articleSummaryColumns = `a.id,a.url,a.title,a.author,a.summary_html AS summaryHtml,a.image_url AS imageUrl,
   a.highlight_color AS highlightColor,a.enclosure_url AS enclosureUrl,a.enclosure_type AS enclosureType,
   a.published_at AS publishedAt,a.read_at AS readAt,a.starred_at AS starredAt,
-  f.id AS feedId,f.title AS feedTitle,fo.id AS folderId,fo.title AS folderTitle`;
+  f.id AS feedId,f.title AS feedTitle,fo.id AS folderId,fo.title AS folderTitle,
+  CASE WHEN a.highlight_color IS NOT NULL THEN (${articleRuleReferenceSql}) END AS highlightedBy`;
 export const articleJoins =
   'FROM articles a JOIN feeds f ON f.id=a.feed_id LEFT JOIN folders fo ON fo.id=f.folder_id';
+export function articleSummaryFields(row: ArticleSummaryRow) {
+  const { highlightedBy, ...fields } = row;
+  return {
+    ...fields,
+    ...(highlightedBy
+      ? { highlightedBy: JSON.parse(highlightedBy) as ArticleSummary['highlightedBy'] }
+      : {}),
+  };
+}
 export function articleSummary(row: ArticleSummaryRow): ArticleSummary {
   return {
-    ...row,
+    ...articleSummaryFields(row),
     publishedAt: new Date(row.publishedAt).toISOString(),
     readAt: row.readAt === null ? null : new Date(row.readAt).toISOString(),
     starredAt: row.starredAt === null ? null : new Date(row.starredAt).toISOString(),

@@ -49,11 +49,14 @@ export interface ArticleChanges {
   highlightColor?: string;
   featuredInBrew?: boolean;
   excludedFromBrew?: boolean;
+  featuredBrewIds?: number[];
+  clearBrewFeatures?: boolean;
 }
 export interface ActionResult {
   type: RuleAction['type'];
   ok: boolean;
   error?: string;
+  brewConfigId?: number;
 }
 export type RuleTagAction = Extract<RuleAction, { type: 'add_tag' | 'remove_tag' }>;
 export interface RuleCommit {
@@ -63,6 +66,7 @@ export interface RuleCommit {
   results: ActionResult[];
 }
 export interface RuleStoragePort {
+  hasBrewConfig?(id: number): boolean;
   context(id: number): ArticleContext | null;
   contexts(ids: number[]): RuleCandidate[];
   definitions(): RuleRecord[];
@@ -137,6 +141,7 @@ export type BrewPreviewStoragePort = Pick<
   'compositionItems' | 'savedSourceSearch' | 'nextIssueNumber'
 >;
 export interface BrewItemQuery {
+  brewConfigId?: number;
   onlyUnread: boolean;
   searchQuery?: string;
   newsletters?: { senderIds?: number[]; tagIds?: number[] };

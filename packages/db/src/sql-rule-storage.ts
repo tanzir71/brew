@@ -26,14 +26,20 @@ import {
 import type { AsyncSqlStorage } from './async-storage.js';
 import { libraryRevision } from './async-storage.js';
 import {
-  ruleArticleQuery,
+  ruleArticleQueries,
   ruleCommitQueries,
   ruleLogQuery,
   ruleTagQueries,
+  missingBrewCommit,
+  ruleBrewTargetsQuery,
 } from './rule-mutations.js';
+import { reconcileMissingBrewTargets } from '../../core/src/rule-actions.js';
 import type { SqlQuery } from './reader-queries.js';
 
 export class SqlRuleStorage<Statement> implements AsyncRuleStoragePort {
+  async hasBrewConfig(id: number) {
+    return !!(await this.storage.first('SELECT id FROM brew_configs WHERE id=?', [id]));
+  }
   constructor(
     private storage: AsyncSqlStorage<Statement>,
     private isConstraint: (error: unknown) => boolean,
@@ -189,11 +195,24 @@ export class SqlRuleStorage<Statement> implements AsyncRuleStoragePort {
     return results;
   }
   async commitRule(value: RuleCommit) {
-    await this.runQueries(ruleCommitQueries(value));
+    try {
+      await this.runQueries(ruleCommitQueries(value));
+    } catch (error) {
+      if (!missingBrewCommit(value, error)) throw error;
+      const query = ruleBrewTargetsQuery(value);
+      const available = await this.storage.all<{ id: number }>(query.sql, query.values);
+      if (
+        !reconcileMissingBrewTargets(
+          value,
+          available.map((row) => row.id),
+        )
+      )
+        throw error;
+      await this.runQueries(ruleCommitQueries(value));
+    }
   }
   async updateArticle(id: number, changes: ArticleChanges) {
-    const query = ruleArticleQuery(id, changes);
-    if (query) await this.runQueries([query]);
+    await this.runQueries(ruleArticleQueries(id, changes));
   }
   async log(ruleId: number, articleId: number, results: ActionResult[]) {
     await this.runQueries([ruleLogQuery(ruleId, articleId, results)]);

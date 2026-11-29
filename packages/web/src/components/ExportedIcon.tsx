@@ -1,4 +1,5 @@
 const exports = {
+  articleRule: { src: '/figma/rules/771bd.svg', width: 14, height: 14 },
   phoneBrewSmall: { src: '/figma/phone/1f852.svg', width: 18, height: 18 },
   phoneChevron: { src: '/figma/phone/2ca4f.svg', width: 14, height: 14 },
   phoneHeaderSearch: { src: '/figma/phone/f7956.svg', width: 20, height: 20 },

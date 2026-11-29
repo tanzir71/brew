@@ -634,6 +634,7 @@ function ComposeEditor({ initial, ...props }: Props & { initial: BrewConfig }) {
       {sheet === 'add-source' && active && (
         <SourcePicker
           section={active}
+          brewConfigId={props.id}
           onClose={() => showSheet(null)}
           onApply={(sources) => {
             sectionUpdate(active.id, sectionWithSources(active, sources));

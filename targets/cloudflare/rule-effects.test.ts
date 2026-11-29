@@ -5,6 +5,8 @@ import { readdir, readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { D1Database } from '@cloudflare/workers-types';
 import { CloudflareStorage } from './src/storage.js';
+import { CloudflareQueryBudget } from './src/query-budget.js';
+import { NodeIngestJobs } from '../node/src/ports/ingest-jobs.js';
 import { CloudflareRuleStorage } from './src/rule-storage.js';
 import { NodeRuleStorage } from '../node/src/ports/rule-storage.js';
 import { openDatabase } from '../node/src/db/database.js';
@@ -70,6 +72,7 @@ beforeEach(async () => {
       'DELETE FROM rules',
       'DELETE FROM tags',
       'DELETE FROM settings',
+      'DELETE FROM brew_configs WHERE id IN (10,20)',
       "DELETE FROM sqlite_sequence WHERE name IN ('articles','tags','rules','ingest_jobs')",
     ].map((sql) => storage.statement(sql)),
   );
@@ -112,9 +115,83 @@ const fieldsSql =
   'SELECT starred_at,read_at,hidden,highlight_color,featured_in_brew,excluded_from_brew FROM articles WHERE id=1';
 const logsSql = 'SELECT rule_id,article_id,actions_taken_json FROM rule_logs ORDER BY id';
 async function parity() {
-  for (const sql of [tagsSql, fieldsSql, logsSql])
+  for (const sql of [
+    tagsSql,
+    fieldsSql,
+    logsSql,
+    'SELECT article_id,brew_config_id FROM article_brew_features ORDER BY article_id,brew_config_id',
+  ])
     expect(await storage.all(sql)).toEqual(node.sqlite.prepare(sql).all());
 }
+it('persists ordered per-Brew features and captured destinations identically on Node and native D1', async () => {
+  await both("INSERT INTO brew_configs(id,name) VALUES(10,'Morning'),(20,'Weekend')");
+  await rule([
+    { type: 'highlight', color: '#6e9278' },
+    { type: 'feature_in_brew', brewConfigId: 10 },
+    { type: 'feature_in_brew', brewConfigId: 20 },
+    { type: 'exclude_from_brew' },
+    { type: 'feature_in_brew', brewConfigId: 20 },
+  ]);
+  await engine(new NodeRuleStorage(node)).evaluateArticle(1);
+  await engine(new CloudflareRuleStorage(storage)).evaluateArticle(1);
+  await parity();
+  expect(await storage.all('SELECT brew_config_id AS id FROM article_brew_features')).toEqual([
+    { id: 20 },
+  ]);
+  const { SqlBrewStorage } = await import('../../packages/db/src/sql-brew-storage.js');
+  const brews = new SqlBrewStorage(storage);
+  const query = { onlyUnread: false, starred: false, featured: true, sort: 'newest' as const };
+  expect(await brews.compositionItems({ ...query, brewConfigId: 10 })).toEqual([]);
+  expect(
+    (await brews.compositionItems({ ...query, brewConfigId: 20 })).map((item) => item.id),
+  ).toEqual([1]);
+  const { SqlArticles } = await import('../../packages/db/src/sql-article-service.js');
+  const article = await new SqlArticles(storage).get(1);
+  const { SqlReader } = await import('../../packages/db/src/sql-reader-service.js');
+  expect((await new SqlReader(storage).articles({ view: 'all' })).items[0]!.highlightedBy).toEqual({
+    id: 1,
+    name: 'Effects',
+  });
+  expect(article?.highlightedBy).toEqual({
+    id: 1,
+    name: 'Effects',
+    featuredBrews: [{ id: 20, name: 'Weekend' }],
+  });
+});
+it('leaves missing destinations visible as failures and rolls back target rows with a rejected receipt on D1', async () => {
+  await both("INSERT INTO brew_configs(id,name) VALUES(10,'Morning')");
+  await rule([{ type: 'star' }, { type: 'feature_in_brew', brewConfigId: 20 }]);
+  await engine(new NodeRuleStorage(node)).evaluateArticle(1);
+  await engine(new CloudflareRuleStorage(storage)).evaluateArticle(1);
+  await parity();
+  expect(
+    JSON.parse(
+      (await storage.first<{ actions: string }>(
+        'SELECT actions_taken_json AS actions FROM rule_logs',
+      ))!.actions,
+    ),
+  ).toMatchObject([
+    { ok: true },
+    { ok: false, error: expect.stringContaining('no longer available') },
+  ]);
+  await both(
+    'UPDATE rules SET actions_json=\'[{"type":"highlight","color":"#6e9278"},{"type":"feature_in_brew","brewConfigId":10}]\' WHERE id=1',
+  );
+  await both(
+    "CREATE TRIGGER log_failure BEFORE INSERT ON rule_logs BEGIN SELECT RAISE(ABORT,'receipt failed'); END",
+  );
+  await expect(engine(new NodeRuleStorage(node)).evaluateArticle(1)).rejects.toThrow(
+    'receipt failed',
+  );
+  await expect(engine(new CloudflareRuleStorage(storage)).evaluateArticle(1)).rejects.toThrow();
+  await parity();
+  expect(await storage.all('SELECT * FROM article_brew_features')).toEqual([]);
+  expect(
+    (await storage.first<{ color: string | null }>(
+      'SELECT highlight_color AS color FROM articles WHERE id=1',
+    ))!.color,
+  ).toBeNull();
+});
 function legacy(adapter: NodeRuleStorage): AsyncRuleStoragePort {
   return new Proxy(adapter, {
     get(target, key) {
@@ -436,6 +513,64 @@ async function pendingFixture(actions: RuleAction[]) {
     await new CloudflareIngestStorage(storage, undefined, true).insertBatch([pendingCandidate()]),
   ).toEqual([2]);
 }
+it.each([false, true])(
+  'resumes durable ingestion and handles destination deletion=%s without losing its other effects',
+  async (deleted) => {
+    await both("INSERT INTO brew_configs(id,name) VALUES(10,'Morning')");
+    await pendingFixture([
+      { type: 'highlight', color: '#6e9278' },
+      { type: 'feature_in_brew', brewConfigId: 10 },
+    ]);
+    await both('UPDATE articles SET excluded_from_brew=1 WHERE id=2');
+    const localProcessor = () =>
+      new IngestProcessingService(
+        new NodeIngestJobs(node),
+        new NodeIngestStorage(node),
+        new NodeRuleStorage(node),
+        nodeRegex,
+        unavailableNetwork,
+        unavailableNotifications,
+        clock,
+        randomUUID,
+      );
+    await localProcessor().drain(undefined, 5);
+    await pendingProcessor().drain(undefined, 5);
+    expect(
+      (await storage.first<{ state: string }>('SELECT state_json AS state FROM ingest_jobs'))!
+        .state,
+    ).toContain('"featuredBrewIds":[10]');
+    if (deleted) await both('DELETE FROM brew_configs WHERE id=10');
+    const counter = new CloudflareQueryBudget();
+    await pendingProcessor(new CloudflareStorage(database, counter)).drain(undefined, 1);
+    expect(counter.used).toBe(deleted ? 6 : 4);
+    await pendingProcessor(new CloudflareStorage(database)).drain();
+    await localProcessor().drain();
+    for (const sql of [
+      'SELECT article_id,brew_config_id FROM article_brew_features',
+      'SELECT highlight_color,excluded_from_brew FROM articles WHERE id=2',
+      'SELECT actions_taken_json FROM rule_logs WHERE article_id=2',
+    ])
+      expect(await storage.all(sql)).toEqual(node.sqlite.prepare(sql).all());
+    expect(await storage.first('SELECT excluded_from_brew FROM articles WHERE id=2')).toEqual({
+      excluded_from_brew: deleted ? 1 : 0,
+    });
+    expect((await new CloudflareRuleStorage(storage).logs(1))[0]!.actions[1]).toMatchObject({
+      type: 'feature_in_brew',
+      brewConfigId: 10,
+      ok: !deleted,
+    });
+    expect(
+      await storage.all('SELECT article_id,brew_config_id FROM article_brew_features'),
+    ).toEqual(deleted ? [] : [{ article_id: 2, brew_config_id: 10 }]);
+    expect(await storage.all('SELECT * FROM ingest_jobs')).toEqual([]);
+    const { SqlArticles } = await import('../../packages/db/src/sql-article-service.js');
+    expect((await new SqlArticles(storage).get(2))!.highlightedBy).toEqual({
+      id: 1,
+      name: 'Effects',
+      featuredBrews: deleted ? [] : [{ id: 10, name: 'Morning' }],
+    });
+  },
+);
 
 it('atomically queues only new feed articles, including deduplication and insertion rollback in Node and native D1', async () => {
   const nodeStorage = new NodeIngestStorage(node, true),

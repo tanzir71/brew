@@ -19,7 +19,7 @@ import { useArticleActions } from './hooks/useArticleActions';
 import { ArticleActionFeedback } from './components/ArticleActionFeedback';
 import { Icon } from './components/Icon';
 import { Avatar, Button } from './components/controls';
-import { agentPageHref } from './agentLocation';
+import { ArticleRuleNotice } from './components/ArticleRuleNotice';
 
 async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
   const response = await fetch(url, { signal });
@@ -429,12 +429,8 @@ function ArticleReaderBody({
               {...articleDom(detail.data)}
               className={`mx-auto break-words px-7 py-12 ${readingPrefs.width === 'wide' ? 'max-w-[880px]' : 'max-w-[680px]'}`}
             >
-              {!modal && detail.data.highlightColor && (
-                <div className="article-pane-rule">
-                  <Icon name="rules" size={14} />
-                  <span>A rule highlighted this article.</span>
-                  <a href={agentPageHref('/rules')}>View rules</a>
-                </div>
+              {detail.data.highlightColor && (!modal || detail.data.highlightedBy) && (
+                <ArticleRuleNotice attribution={detail.data.highlightedBy} />
               )}
               {modal ? (
                 <p className="text-xs font-semibold uppercase tracking-wider text-soft">

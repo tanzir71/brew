@@ -11,6 +11,7 @@ import process from 'node:process';
 import { chromium, firefox, expect } from '@playwright/test';
 import { browserLaunchOptions } from './lib/browser-launch.mjs';
 import { inspectNodeArchive } from '../dist/targets/node/src/ports/archive.js';
+import { newBrewSection } from '../dist/packages/core/src/composition-model.js';
 
 const root = path.resolve('docs/browser');
 const publicUrl = process.env.BREW_BROWSER_APP_URL
@@ -175,6 +176,97 @@ try {
       assert.deepEqual((await api(page, '/api/browser/start', 'POST')).value, initial.value);
       assert.equal((await api(page, '/api/articles?limit=50')).value.items.length, 13);
       report.checks.push('cold start, real samples, original images, capabilities and idempotence');
+      const featureConfig = (await api(page, '/api/brew-configs')).value[0];
+      const featureArticle = articles.value.items.find((item) => /Figma/i.test(item.title));
+      assert(featureArticle);
+      const featureDraft = {
+        name: 'Figma features',
+        enabled: true,
+        scope: {},
+        matchType: 'all',
+        conditions: [{ field: 'url', operator: 'equals', value: featureArticle.url }],
+        actions: [
+          { type: 'highlight', color: '#6e9278' },
+          { type: 'feature_in_brew', brewConfigId: featureConfig.id },
+        ],
+        stopProcessing: false,
+      };
+      const createdFeature = await api(page, '/api/actions', 'POST', {
+        kind: 'create_rule',
+        draft: featureDraft,
+        confirm: true,
+        requestId: 'browser-feature-create-001',
+      });
+      assert.equal(createdFeature.status, 200);
+      const featureRuleId = createdFeature.value.targetId;
+      const featureDefinition = (await api(page, '/api/rules')).value.find(
+        (rule) => rule.id === featureRuleId,
+      );
+      assert.deepEqual(featureDefinition.actions, featureDraft.actions);
+      const featureComposition = (
+        await api(page, `/api/brew-configs/${featureConfig.id}/composition`)
+      ).value;
+      const featurePreviewDraft = {
+        ...featureComposition,
+        sections: [
+          {
+            ...newBrewSection('browser-feature-check'),
+            sources: [{ kind: 'featured' }],
+            onlyUnread: false,
+            depth: 'title',
+          },
+        ],
+      };
+      const featurePreview = async () => {
+        const response = await api(page, `/api/brew-configs/${featureConfig.id}/preview`, 'POST', {
+          draft: featurePreviewDraft,
+          at: new Date().toISOString(),
+        });
+        assert.equal(response.status, 200);
+        return response.value.snapshot.sections[0].items.map((item) => item.id);
+      };
+      assert.deepEqual(await featurePreview(), []);
+      const firstFeature = await api(page, '/api/actions', 'POST', {
+        kind: 'apply_rule',
+        id: featureRuleId,
+        days: 30,
+        confirm: true,
+        requestId: 'browser-feature-apply-001',
+      });
+      assert.equal(firstFeature.status, 200);
+      assert.equal(firstFeature.value.matched, 1);
+      assert.deepEqual(await featurePreview(), [featureArticle.id]);
+      const undoneFeature = await api(page, `/api/actions/${firstFeature.value.id}/undo`, 'POST');
+      assert.equal(undoneFeature.status, 200);
+      assert.equal(undoneFeature.value.status, 'undone');
+      assert.deepEqual(await featurePreview(), []);
+      const appliedFeature = await api(page, '/api/actions', 'POST', {
+        kind: 'apply_rule',
+        id: featureRuleId,
+        days: 30,
+        confirm: true,
+        requestId: 'browser-feature-apply-002',
+      });
+      assert.equal(appliedFeature.status, 200);
+      assert.equal(appliedFeature.value.matched, 1);
+      const expectedAttribution = {
+        id: featureRuleId,
+        name: 'Figma features',
+        featuredBrews: [{ id: featureConfig.id, name: featureConfig.name }],
+      };
+      assert.deepEqual(
+        (await api(page, '/api/articles?limit=50')).value.items.find(
+          (item) => item.id === featureArticle.id,
+        ).highlightedBy,
+        { id: featureRuleId, name: 'Figma features' },
+      );
+      assert.deepEqual(
+        (await api(page, `/api/articles/${featureArticle.id}`)).value.highlightedBy,
+        expectedAttribution,
+      );
+      report.checks.push(
+        'targeted feature authored through the agent-write API, actual preview isolation, owner Undo and executed rule attribution',
+      );
       assert.equal(caps.value.libraryTransfer.recovery, 1);
       await page.evaluate(() =>
         localStorage.setItem('brew:client-transfer', '{unreadable browser recovery'),
@@ -439,6 +531,18 @@ try {
       for await (const chunk of await downloaded.createReadStream()) archiveChunks.push(chunk);
       const archive = Buffer.concat(archiveChunks);
       const native = await inspectNodeArchive(archive);
+      const featureRows = native.rows.tables.find(
+        (table) => table.name === 'article_brew_features',
+      );
+      assert.equal(featureRows.rows.length, 1);
+      assert.equal(
+        featureRows.rows[0][featureRows.columns.indexOf('article_id')],
+        featureArticle.id,
+      );
+      assert.equal(
+        featureRows.rows[0][featureRows.columns.indexOf('brew_config_id')],
+        featureConfig.id,
+      );
       const settings = native.rows.tables.find((table) => table.name === 'settings');
       const savedModel = settings.rows.find(
         (row) => row[settings.columns.indexOf('key')] === 'ai_provider_settings',
@@ -680,6 +784,14 @@ try {
       );
       report.checks.push(
         'reload between durable SQL replacement and browser acknowledgement resumes the same transfer and complete Undo',
+      );
+      assert.deepEqual(await featurePreview(), [featureArticle.id]);
+      assert.deepEqual(
+        (await api(page, `/api/articles/${featureArticle.id}`)).value.highlightedBy,
+        expectedAttribution,
+      );
+      report.checks.push(
+        'targeted membership crosses the actual private archive inspected by Node and survives replacement/reload/Undo',
       );
       await page.setViewportSize({ width: 390, height: 844 });
       await page.goto(origin + prefix + '#/b/1/1');

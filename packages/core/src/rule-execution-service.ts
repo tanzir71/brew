@@ -17,7 +17,12 @@ import type {
   RuleCandidate,
   RuleTagAction,
 } from './ports.js';
-import { changeArticle, externalRuleAction } from './rule-actions.js';
+import {
+  changeArticle,
+  externalRuleAction,
+  checkFeatureTarget,
+  actionSuccess,
+} from './rule-actions.js';
 import { matchCondition, matchingContexts, inRuleScope, matchesRule } from './rule-matching.js';
 
 export class RuleExecutionService {
@@ -117,12 +122,13 @@ export class RuleExecutionService {
       // remain deferred until the rule finishes, as in the single-action path.
       if (batched && (action.type === 'webhook' || action.type === 'notify')) await flush();
       try {
+        await checkFeatureTarget(action, this.storage);
         if (action.type === 'add_tag') await this.storage.addTag(context.id, action.tag);
         else if (action.type === 'remove_tag') await this.storage.removeTag(context.id, action.tag);
         else if (action.type === 'notify' || action.type === 'webhook')
           await externalRuleAction(action, rule, context, this.network, this.notifications);
         else changeArticle(action, changes, this.clock);
-        results.push({ type: action.type, ok: true });
+        results.push(actionSuccess(action));
       } catch (error) {
         results.push({
           type: action.type,

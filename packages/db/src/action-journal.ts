@@ -6,6 +6,7 @@ export const journalTables = [
   'feeds',
   'articles',
   'article_tags',
+  'article_brew_features',
   'tags',
   'rules',
   'rule_logs',

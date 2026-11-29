@@ -75,6 +75,8 @@ export function agentRuleDraft(value: unknown): RuleDraft {
       ]);
       if (type === 'add_tag' || type === 'remove_tag') return { type, tag: text(row.tag, 100) };
       if (type === 'highlight') return { type, color: text(row.color, 100) };
+      if (type === 'feature_in_brew' && row.brewConfigId !== undefined)
+        return { type, brewConfigId: identity(row.brewConfigId) };
       if (type === 'webhook') {
         const url = new URL(text(row.url, 8000));
         if (!['http:', 'https:'].includes(url.protocol)) throw new Error('Choose an HTTP webhook.');

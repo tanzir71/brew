@@ -28,7 +28,7 @@ for (const theme of ['light', 'dark'] as const) {
         actions: [
           { type: 'highlight', color: '#6e9278' },
           { type: 'add_tag', tag: 'Tools' },
-          { type: 'feature_in_brew' },
+          { type: 'feature_in_brew', brewConfigId: 1 },
         ],
         stopProcessing: false,
       });
@@ -38,6 +38,9 @@ for (const theme of ['light', 'dark'] as const) {
       }[])
         await service.evaluateArticle(row.id);
       await page.goto('/f/1?density=title');
+      await expect(
+        page.locator('.reader-title-meta').getByText('Figma mentions', { exact: true }).first(),
+      ).toBeVisible();
       await page
         .getByRole('button', {
           name: 'Open article · Figma’s variables panel, a month in',
@@ -47,6 +50,20 @@ for (const theme of ['light', 'dark'] as const) {
       const pane = page.getByRole('dialog', { name: 'Article reader', exact: true });
       await expect(pane).toBeVisible();
       await expect(pane.locator('h1')).toHaveText('Figma’s variables panel, a month in');
+      const attribution = pane.getByRole('note', { name: 'Rule attribution', exact: true });
+      await expect(attribution).toContainText(
+        'Rule “Figma mentions” highlighted this and featured it in Morning',
+      );
+      await expect(
+        attribution.getByRole('link', { name: 'Edit rule', exact: true }),
+      ).toHaveAttribute('href', `/rules/${rule.id}`);
+      expect(
+        await attribution.locator('[data-figma-asset]').evaluate((node) => ({
+          width: node.getBoundingClientRect().width,
+          height: node.getBoundingClientRect().height,
+          asset: node.getAttribute('data-figma-asset'),
+        })),
+      ).toEqual({ width: 14, height: 14, asset: '/figma/rules/771bd.svg' });
       await page.evaluate(() => document.fonts.ready);
       const geometry = await page
         .locator('.reader-main, .reader-topbar, .reader-list-body, .article-reader--pane')
@@ -68,6 +85,17 @@ for (const theme of ['light', 'dark'] as const) {
       });
       await page.goto(`/rules/${rule.id}`);
       await expect(page.getByLabel('Rule name', { exact: true })).toHaveValue('Figma mentions');
+      await expect(
+        page.getByRole('combobox', { name: 'Destination Brew', exact: true }),
+      ).toHaveValue('1');
+      await expect(page.getByRole('combobox', { name: 'Destination Brew', exact: true })).toHaveCSS(
+        'height',
+        '30px',
+      );
+      await expect(page.getByRole('combobox', { name: 'Destination Brew', exact: true })).toHaveCSS(
+        'padding-top',
+        '0px',
+      );
       await expect(page.getByRole('button', { name: 'Rule scope', exact: true })).toHaveText(
         'Design',
       );

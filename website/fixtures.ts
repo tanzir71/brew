@@ -2,6 +2,7 @@
 import { writeFile } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
 import { newsletterExitFixture } from '../web/e2e/newsletter-exit-fixture';
+import { nodeServices } from '../targets/node/src/app';
 
 const page = {
   addInitScript: async () => {},
@@ -44,7 +45,10 @@ try {
       matchType: 'any',
       scope: { folderIds: [], feedIds: [] },
       conditions: [{ field: 'title', operator: 'contains', value: 'Figma' }],
-      actions: [{ type: 'highlight', color: '#6e9278' }],
+      actions: [
+        { type: 'highlight', color: '#6e9278' },
+        { type: 'feature_in_brew', brewConfigId: fixture.morning.id },
+      ],
       stopProcessing: false,
       position: 0,
     },
@@ -52,6 +56,7 @@ try {
   for (const row of fixture.database.sqlite.prepare('SELECT id FROM articles').all() as {
     id: number;
   }[]) {
+    await nodeServices(fixture.app).rules.evaluateArticle(row.id);
     paths.add('/api/articles/' + row.id);
     paths.add('/api/newsletters/letters/' + row.id);
   }

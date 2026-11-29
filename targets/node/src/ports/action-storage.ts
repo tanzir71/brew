@@ -398,6 +398,12 @@ export class NodeActionStorage implements ActionStoragePort {
     const storage = new NodeRuleStorage(this.database);
     let failedActions = 0;
     const recorded: RuleStoragePort = {
+      hasBrewConfig: storage.hasBrewConfig.bind(storage),
+      applyTagActions: (...args) => this.write(id, () => storage.applyTagActions(...args)),
+      commitRule: (value) => {
+        this.write(id, () => storage.commitRule(value));
+        failedActions += value.results.filter((result) => !result.ok).length;
+      },
       context: storage.context.bind(storage),
       contexts: storage.contexts.bind(storage),
       definitions: storage.definitions.bind(storage),

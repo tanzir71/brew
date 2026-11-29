@@ -8,7 +8,8 @@ import {
   type IngestProcessingState,
 } from '../../core/src/ingest-processing.js';
 import type { AsyncPort } from '../../core/src/ports.js';
-import { actionFailure } from '../../core/src/rule-actions.js';
+import { actionFailure, reconcileMissingBrewTargets } from '../../core/src/rule-actions.js';
+import { missingBrewCommit, ruleBrewTargetsQuery } from './rule-mutations.js';
 import { claimIngestJob, ingestCheckpointQueries, ingestJobColumns } from './ingest-job-queries.js';
 import type { SqlQuery } from './reader-queries.js';
 import type { AsyncSqlStorage } from './async-storage.js';
@@ -67,6 +68,20 @@ export class SqlIngestJobs<Statement> implements AsyncPort<IngestJobsPort> {
     } catch (error) {
       if (error instanceof Error && error.message.includes('brew_ingest_lease'))
         throw new IngestLeaseLost('Ingestion processing ownership changed.');
+      const commit = effects.commit;
+      if (missingBrewCommit(commit, error)) {
+        const query = ruleBrewTargetsQuery(commit);
+        const available = await this.storage.all<{ id: number }>(query.sql, query.values);
+        if (
+          reconcileMissingBrewTargets(
+            commit,
+            available.map((row) => row.id),
+          )
+        ) {
+          await this.run(ingestCheckpointQueries(job, next, effects, now, until));
+          return null;
+        }
+      }
       if (!effects.tag || !(error instanceof TypeError || this.isConstraint(error))) throw error;
       const failure = actionFailure(effects.tag, error);
       if (next.phase !== 'rules' || !next.actions) throw error;

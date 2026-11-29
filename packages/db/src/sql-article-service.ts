@@ -1,13 +1,6 @@
 import type { ArticleApiPort, MarkAllScope } from '../../api/src/ports.js';
-import type {
-  ArticleDetail,
-  TagSummary,
-  TagChanges,
-} from '../../core/src/types/api.js';
-import {
-  articleReadTime,
-  extractReadableHtml,
-} from '../../core/src/article-reading.js';
+import type { ArticleDetail, TagSummary, TagChanges } from '../../core/src/types/api.js';
+import { articleReadTime, extractReadableHtml } from '../../core/src/article-reading.js';
 import { parseTagChanges } from '../../core/src/tag-changes.js';
 import {
   articleSummary,
@@ -18,6 +11,11 @@ import {
 } from './reader-queries.js';
 import type { AsyncSqlStorage } from './async-storage.js';
 import { libraryRevision } from './async-storage.js';
+import {
+  articleAttributionQuery,
+  articleAttribution,
+  type ArticleAttributionRow,
+} from './article-rule-attribution.js';
 
 type DetailRow = ArticleSummaryRow & { contentHtml: string | null; fullTextHtml: string | null };
 const validId = (id: number) => Number.isSafeInteger(id) && id > 0;
@@ -30,7 +28,8 @@ export class SqlArticles<Statement> implements ArticleApiPort {
   ) {}
   async get(id: number): Promise<ArticleDetail | null> {
     if (!validId(id)) return null;
-    const results = await this.storage.batch<DetailRow | TagSummary>([
+    const attribution = articleAttributionQuery(id);
+    const results = await this.storage.batch<DetailRow | TagSummary | ArticleAttributionRow>([
       this.storage.statement(
         `SELECT ${articleSummaryColumns},a.content_html AS contentHtml,a.full_text_html AS fullTextHtml ${articleJoins} WHERE a.id=?`,
         [id],
@@ -39,6 +38,7 @@ export class SqlArticles<Statement> implements ArticleApiPort {
         'SELECT t.id,t.name,t.color FROM tags t JOIN article_tags at ON at.tag_id=t.id WHERE at.article_id=? ORDER BY t.name',
         [id],
       ),
+      this.storage.statement(attribution.sql, attribution.values),
     ]);
     const row = results[0]!.results[0] as DetailRow | undefined;
     return row
@@ -48,6 +48,9 @@ export class SqlArticles<Statement> implements ArticleApiPort {
           fullTextHtml: row.fullTextHtml,
           readTimeMinutes: articleReadTime(row.fullTextHtml ?? row.contentHtml ?? row.summaryHtml),
           tags: results[1]!.results as TagSummary[],
+          ...(results[2]!.results[0]
+            ? { highlightedBy: articleAttribution(results[2]!.results[0] as ArticleAttributionRow) }
+            : {}),
         }
       : null;
   }

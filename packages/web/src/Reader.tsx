@@ -1350,7 +1350,7 @@ function ArticleRow({
           {article.highlightColor && (
             <span className="reader-rule-chip">
               <Icon name="rules" size={14} />
-              Rule highlight
+              {article.highlightedBy?.name ?? 'Rule highlight'}
             </span>
           )}
           <div className="reader-title-actions">

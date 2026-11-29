@@ -146,7 +146,10 @@ export const ruleLogs = sqliteTable(
       .default(sql`(unixepoch() * 1000)`),
     actionsTakenJson: text('actions_taken_json').notNull(),
   },
-  (table) => [index('rule_logs_rule_executed_idx').on(table.ruleId, table.executedAt)],
+  (table) => [
+    index('rule_logs_rule_executed_idx').on(table.ruleId, table.executedAt),
+    index('rule_logs_article_executed').on(table.articleId, table.executedAt, table.id),
+  ],
 );
 
 export const brewConfigs = sqliteTable('brew_configs', {
@@ -166,6 +169,22 @@ export const brewConfigs = sqliteTable('brew_configs', {
     .notNull()
     .default(sql`(unixepoch() * 1000)`),
 });
+
+export const articleBrewFeatures = sqliteTable(
+  'article_brew_features',
+  {
+    articleId: integer('article_id')
+      .notNull()
+      .references(() => articles.id, { onDelete: 'cascade' }),
+    brewConfigId: integer('brew_config_id')
+      .notNull()
+      .references(() => brewConfigs.id, { onDelete: 'cascade' }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.articleId, table.brewConfigId] }),
+    index('article_brew_features_brew').on(table.brewConfigId, table.articleId),
+  ],
+);
 
 export const brews = sqliteTable('brews', {
   id: integer('id').primaryKey({ autoIncrement: true }),
@@ -466,6 +485,7 @@ export const schema = {
   articles,
   tags,
   articleTags,
+  articleBrewFeatures,
   rules,
   ruleLogs,
   brewConfigs,

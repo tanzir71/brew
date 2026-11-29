@@ -33,8 +33,17 @@ import type {
 } from '../../../../packages/core/src/ports.js';
 import type { BrewDatabase } from '../db/database.js';
 import { articles, ruleLogs, rules } from '../db/schema.js';
+import { ruleArticleQueries } from '../../../../packages/db/src/rule-mutations.js';
+import {
+  missingBrewCommit,
+  ruleBrewTargetsQuery,
+} from '../../../../packages/db/src/rule-mutations.js';
+import { reconcileMissingBrewTargets } from '../../../../packages/core/src/rule-actions.js';
 export class NodeRuleStorage implements RuleStoragePort {
   constructor(private readonly database: BrewDatabase) {}
+  hasBrewConfig(id: number): boolean {
+    return !!this.database.sqlite.prepare('SELECT id FROM brew_configs WHERE id=?').get(id);
+  }
   definitions(): RuleRecord[] {
     return this.database.db
       .select()
@@ -171,10 +180,26 @@ export class NodeRuleStorage implements RuleStoragePort {
     });
   }
   commitRule(value: RuleCommit): void {
-    this.runQueries(ruleCommitQueries(value));
+    try {
+      this.runQueries(ruleCommitQueries(value));
+    } catch (error) {
+      if (!missingBrewCommit(value, error)) throw error;
+      const query = ruleBrewTargetsQuery(value);
+      const available = this.database.sqlite.prepare(query.sql).all(...query.values) as {
+        id: number;
+      }[];
+      if (
+        !reconcileMissingBrewTargets(
+          value,
+          available.map((row) => row.id),
+        )
+      )
+        throw error;
+      this.runQueries(ruleCommitQueries(value));
+    }
   }
   updateArticle(id: number, changes: ArticleChanges): void {
-    this.database.db.update(articles).set(changes).where(eq(articles.id, id)).run();
+    this.runQueries(ruleArticleQueries(id, changes));
   }
   log(ruleId: number, articleId: number, results: ActionResult[]): void {
     this.database.db

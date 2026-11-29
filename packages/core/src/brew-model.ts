@@ -12,8 +12,13 @@ export function validateLegacyBrew(draft: BrewConfigDraft): void {
   }
 }
 
-export function legacyBrewQuery(section: BrewSection, now: Date): BrewItemQuery {
+export function legacyBrewQuery(
+  section: BrewSection,
+  now: Date,
+  brewConfigId?: number,
+): BrewItemQuery {
   return {
+    ...(section.source === 'featured' && brewConfigId !== undefined ? { brewConfigId } : {}),
     onlyUnread: section.onlyUnread,
     folderId: section.source === 'folder' ? section.sourceId : undefined,
     feedId: section.source === 'feed' ? section.sourceId : undefined,

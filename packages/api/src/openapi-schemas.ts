@@ -192,14 +192,25 @@ export const schemas: Record<string, SchemaObject> = {
   Folder: object({ id, title: str, position: int }),
   FeedCandidate: object({ url: str, title: str, type: values('rss', 'atom', 'json') }),
   Tag: object({ id, name: str, color: str }),
-  ArticleSummary: object(article),
-  Article: object({
-    ...article,
-    contentHtml: nstr,
-    fullTextHtml: nstr,
-    readTimeMinutes: count,
-    tags: array(ref('Tag')),
-  }),
+  ArticleSummary: object(
+    { ...article, highlightedBy: ref('ArticleRuleAttribution') },
+    Object.keys(article),
+  ),
+  ArticleRuleAttribution: object(
+    { id, name: str, featuredBrews: array(object({ id, name: str })), featuredInAllBrews: bool },
+    ['id', 'name'],
+  ),
+  Article: object(
+    {
+      ...article,
+      contentHtml: nstr,
+      fullTextHtml: nstr,
+      readTimeMinutes: count,
+      tags: array(ref('Tag')),
+      highlightedBy: ref('ArticleRuleAttribution'),
+    },
+    [...Object.keys(article), 'contentHtml', 'fullTextHtml', 'readTimeMinutes', 'tags'],
+  ),
   ArticlePage: object({ items: array(ref('ArticleSummary')), nextCursor: nstr, total: count }, [
     'items',
     'nextCursor',
@@ -236,8 +247,9 @@ export const schemas: Record<string, SchemaObject> = {
     oneOf: [
       object({ type: values('add_tag', 'remove_tag'), tag: str }),
       object({
-        type: values('star', 'mark_read', 'hide', 'feature_in_brew', 'exclude_from_brew', 'notify'),
+        type: values('star', 'mark_read', 'hide', 'exclude_from_brew', 'notify'),
       }),
+      object({ type: values('feature_in_brew'), brewConfigId: id }, ['type']),
       object({ type: values('highlight'), color: str }),
       object({ type: values('webhook'), url: str }),
     ],

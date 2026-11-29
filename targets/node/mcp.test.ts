@@ -234,6 +234,13 @@ describe('Brew MCP', () => {
       total: 2,
       limit: 50,
     });
+    expect(
+      data(
+        await call(f.client, 'create_rule', {
+          draft: { ...rule, actions: [{ type: 'feature_in_brew', brewConfigId: saved.id }] },
+        }),
+      ),
+    ).toMatchObject({ dry_run: true, total: 2, limit: 50 });
     const preview = data(
       await call(f.client, 'preview_brew', { id: saved.id, at: new Date().toISOString() }),
     );

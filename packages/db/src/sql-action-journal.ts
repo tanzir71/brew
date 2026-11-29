@@ -21,7 +21,9 @@ const keys = (table: Table) =>
       ? ['article_id']
       : table === 'article_tags'
         ? ['article_id', 'tag_id']
-        : ['id'];
+        : table === 'article_brew_features'
+          ? ['article_id', 'brew_config_id']
+          : ['id'];
 const identity = (table: Table, row: JournalRow) =>
   JSON.stringify(keys(table).map((key) => row[key]));
 const all = (conditions: JournalSql[]): JournalSql => ({

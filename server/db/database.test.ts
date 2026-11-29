@@ -57,7 +57,7 @@ describe('database migrations', () => {
     try {
       expect(
         second.sqlite.prepare('SELECT count(*) AS count FROM __brew_migrations').get(),
-      ).toEqual({ count: 22 });
+      ).toEqual({ count: 23 });
     } finally {
       second.close();
     }

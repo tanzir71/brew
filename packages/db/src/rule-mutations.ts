@@ -5,6 +5,20 @@ import type {
   RuleTagAction,
 } from '../../core/src/ports.js';
 import type { SqlQuery } from './reader-queries.js';
+export function missingBrewCommit(
+  value: RuleCommit | undefined,
+  error: unknown,
+): value is RuleCommit {
+  return (
+    !!value?.changes.featuredBrewIds?.length && /FOREIGN KEY constraint failed/i.test(String(error))
+  );
+}
+export function ruleBrewTargetsQuery(value: RuleCommit): SqlQuery {
+  return {
+    sql: 'SELECT id FROM brew_configs WHERE id IN (SELECT value FROM json_each(?))',
+    values: [JSON.stringify(value.changes.featuredBrewIds ?? [])],
+  };
+}
 
 export function ruleTagQueries(articleId: number, action: RuleTagAction): SqlQuery[] {
   if (typeof action.tag !== 'string') throw new TypeError('A tag name must be a string');
@@ -36,9 +50,9 @@ export function ruleArticleQuery(id: number, changes: ArticleChanges): SqlQuery 
     featuredInBrew: 'featured_in_brew',
     excludedFromBrew: 'excluded_from_brew',
   };
-  const fields = Object.entries(changes).filter(([, value]) => value !== undefined) as Array<
-    [keyof ArticleChanges, Date | boolean | string]
-  >;
+  const fields = Object.entries(changes).filter(
+    ([key, value]) => key in columns && value !== undefined,
+  ) as Array<[keyof typeof columns, Date | boolean | string]>;
   if (!fields.length) return null;
   return {
     sql: `UPDATE articles SET ${fields.map(([key]) => `${columns[key]}=?`).join(',')} WHERE id=?`,
@@ -63,6 +77,25 @@ export function ruleLogQuery(ruleId: number, articleId: number, results: ActionR
 }
 
 export function ruleCommitQueries(value: RuleCommit): SqlQuery[] {
-  const update = ruleArticleQuery(value.articleId, value.changes);
-  return [...(update ? [update] : []), ruleLogQuery(value.ruleId, value.articleId, value.results)];
+  return [
+    ...ruleArticleQueries(value.articleId, value.changes),
+    ruleLogQuery(value.ruleId, value.articleId, value.results),
+  ];
+}
+export function ruleArticleQueries(id: number, changes: ArticleChanges): SqlQuery[] {
+  const update = ruleArticleQuery(id, changes);
+  return [
+    ...(update ? [update] : []),
+    ...(changes.clearBrewFeatures
+      ? [{ sql: 'DELETE FROM article_brew_features WHERE article_id=?', values: [id] }]
+      : []),
+    ...(changes.featuredBrewIds?.length
+      ? [
+          {
+            sql: 'INSERT OR IGNORE INTO article_brew_features(article_id,brew_config_id) SELECT ?,value FROM json_each(?)',
+            values: [id, JSON.stringify(changes.featuredBrewIds)],
+          },
+        ]
+      : []),
+  ];
 }

@@ -290,7 +290,7 @@ test('Tags, Rules and Starred sources can be selected by keyboard and use the re
   const fixture = await composeFixture(page, 'light', network.fetcher);
   active.push(fixture);
   fixture.database.sqlite.exec(
-    `INSERT INTO tags(id,name,color) VALUES(1,'Design notes','#a0471d');INSERT INTO article_tags VALUES(1,1);UPDATE articles SET featured_in_brew=1 WHERE id=2;UPDATE articles SET starred_at=1795564800000 WHERE id=3;INSERT INTO rules(name,match_type,scope_json,conditions_json,actions_json) VALUES('Feature ideas','all','{}','[]','[{"type":"feature_in_brew"}]')`,
+    `INSERT INTO tags(id,name,color) VALUES(1,'Design notes','#a0471d');INSERT INTO article_tags VALUES(1,1);UPDATE articles SET featured_in_brew=1 WHERE id=2;UPDATE articles SET starred_at=1795564800000 WHERE id=3;INSERT INTO rules(name,match_type,scope_json,conditions_json,actions_json) VALUES('Feature ideas','all','{}','[]','[{"type":"feature_in_brew"}]');INSERT INTO rules(name,match_type,scope_json,conditions_json,actions_json) VALUES('Other Brew','all','{}','[]','[{"type":"feature_in_brew","brewConfigId":2}]')`,
   );
   await page.goto('/b/1/compose?section=design&sheet=add-source');
   const sheet = page.getByRole('dialog', { name: 'Add a source to “Design & craft”' });
@@ -307,6 +307,7 @@ test('Tags, Rules and Starred sources can be selected by keyboard and use the re
   await page.keyboard.press('Space');
   await sheet.getByRole('radio', { name: 'Rules', exact: true }).focus();
   await page.keyboard.press('Space');
+  await expect(sheet.getByText('1 enabled feature rules', { exact: true })).toBeVisible();
   await sheet.getByRole('checkbox', { name: 'Featured by rules', exact: true }).focus();
   await page.keyboard.press('Space');
   await sheet.getByRole('radio', { name: 'Rules', exact: true }).focus();

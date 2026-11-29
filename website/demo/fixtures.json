@@ -13,8 +13,13 @@
     "agentAccess": true,
     "webmcp": false,
     "ai": {
-      "available": [],
-      "configured": false
+      "available": [
+        "byo",
+        "ollama"
+      ],
+      "configured": false,
+      "enabled": false,
+      "state": "off"
     },
     "readState": "server",
     "publicCopy": true,
@@ -65,7 +70,7 @@
           "sort": "newest"
         }
       ],
-      "createdAt": "2026-11-29T03:44:02.000Z"
+      "createdAt": "2026-11-29T09:13:59.000Z"
     },
     {
       "id": 2,
@@ -73,7 +78,7 @@
       "scheduleCron": "0 8 * * *",
       "enabled": true,
       "sections": [],
-      "createdAt": "2026-11-29T03:44:02.000Z"
+      "createdAt": "2026-11-29T09:13:59.000Z"
     }
   ],
   "/api/reader/navigation": {
@@ -604,7 +609,7 @@
         "author": null,
         "summaryHtml": "<p>Modes finally feel like a first-class idea. Aliasing across collections is still the sharp edge.</p>",
         "imageUrl": "/figma/read/variables-light.svg",
-        "highlightColor": null,
+        "highlightColor": "#6e9278",
         "enclosureUrl": null,
         "enclosureType": null,
         "publishedAt": "2026-11-25T00:57:00.000Z",
@@ -613,7 +618,11 @@
         "feedId": 13,
         "feedTitle": "Interface Letters",
         "folderId": 1,
-        "folderTitle": "Design"
+        "folderTitle": "Design",
+        "highlightedBy": {
+          "id": 1,
+          "name": "Figma mentions"
+        }
       },
       {
         "id": 8,
@@ -820,11 +829,15 @@
         {
           "type": "highlight",
           "color": "#6e9278"
+        },
+        {
+          "type": "feature_in_brew",
+          "brewConfigId": 1
         }
       ],
       "stopProcessing": false,
-      "hits24h": 0,
-      "hits30d": 0
+      "hits24h": 1,
+      "hits30d": 1
     }
   ],
   "/api/articles/1": {
@@ -1139,7 +1152,7 @@
     "contentHtml": "<p>Modes finally feel like a first-class idea. Aliasing across collections is still the sharp edge.</p>",
     "fullTextHtml": null,
     "imageUrl": "/figma/read/variables-light.svg",
-    "highlightColor": null,
+    "highlightColor": "#6e9278",
     "enclosureUrl": null,
     "enclosureType": null,
     "url": "https://example.test/3",
@@ -1150,6 +1163,16 @@
     "feedTitle": "Interface Letters",
     "folderId": 1,
     "folderTitle": "Design",
+    "highlightedBy": {
+      "id": 1,
+      "name": "Figma mentions",
+      "featuredBrews": [
+        {
+          "id": 1,
+          "name": "Morning"
+        }
+      ]
+    },
     "readTimeMinutes": 1,
     "tags": []
   },
@@ -1289,7 +1312,7 @@
     "id": 1,
     "name": "Morning",
     "enabled": true,
-    "createdAt": "2026-11-29T03:44:02.000Z",
+    "createdAt": "2026-11-29T09:13:59.000Z",
     "scheduleCron": "0 7 * * *",
     "sections": [
       {
@@ -1700,7 +1723,7 @@
     "id": 2,
     "name": "Weekend",
     "enabled": true,
-    "createdAt": "2026-11-29T03:44:02.000Z",
+    "createdAt": "2026-11-29T09:13:59.000Z",
     "scheduleCron": "0 8 * * *",
     "sections": [],
     "timezone": "UTC",
@@ -1744,8 +1767,13 @@
         "available": true,
         "readAt": null,
         "starredAt": null,
-        "highlightColor": null,
-        "rules": []
+        "highlightColor": "#6e9278",
+        "rules": [
+          {
+            "id": 1,
+            "name": "Figma mentions"
+          }
+        ]
       },
       {
         "id": 8,

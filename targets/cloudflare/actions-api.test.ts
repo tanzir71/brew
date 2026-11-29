@@ -193,7 +193,7 @@ async function undo(id: number) {
 async function rows(table: string) {
   return (
     await env.DB.prepare(
-      `SELECT * FROM ${table} ORDER BY 1${table === 'article_tags' ? ',2' : ''}`,
+      `SELECT * FROM ${table} ORDER BY 1${['article_tags', 'article_brew_features'].includes(table) ? ',2' : ''}`,
     ).all()
   ).results;
 }
@@ -203,6 +203,7 @@ async function equivalent(normalizeFixtureError = false) {
     'folders',
     'articles',
     'article_tags',
+    'article_brew_features',
     'tags',
     'rules',
     'brew_configs',
@@ -229,7 +230,9 @@ async function equivalent(normalizeFixtureError = false) {
     expect(comparable(await rows(table)), table).toEqual(
       comparable(
         database.sqlite
-          .prepare(`SELECT * FROM ${table} ORDER BY 1${table === 'article_tags' ? ',2' : ''}`)
+          .prepare(
+            `SELECT * FROM ${table} ORDER BY 1${['article_tags', 'article_brew_features'].includes(table) ? ',2' : ''}`,
+          )
           .all() as Array<Record<string, unknown>>,
       ),
     );
@@ -289,6 +292,64 @@ it('uses shared confirmation/validation and creates redacted private receipts fo
   await equivalent();
   expect((await request('/api/actions')).headers.get('cache-control')).toBe('private, no-store');
   await clean();
+});
+it('journals per-Brew rule features and preserves pre-existing and later destinations when Undo restores local effects', async () => {
+  await both("INSERT INTO brew_configs(id,name) VALUES(2,'Weekend')");
+  await both('INSERT INTO article_brew_features(article_id,brew_config_id) VALUES(2,1)');
+  await both("UPDATE rules SET conditions_json='[]',scope_json='{}',actions_json=? WHERE id=1", [
+    JSON.stringify([
+      { type: 'highlight', color: '#6e9278' },
+      { type: 'feature_in_brew', brewConfigId: 1 },
+    ]),
+  ]);
+  const receipt = await action({
+    kind: 'apply_rule',
+    id: 1,
+    days: 90,
+    confirm: true,
+    requestId: 'targeted_rule_123456',
+  });
+  expect(receipt.matched).toBe(8);
+  expect(receipt.canUndo).toBe(true);
+  expect(await rows('article_brew_features')).toHaveLength(8);
+  await equivalent();
+  await both('INSERT INTO article_brew_features(article_id,brew_config_id) VALUES(1,2)');
+  await undo(receipt.id);
+  await equivalent();
+  expect(await rows('article_brew_features')).toEqual([
+    { article_id: 1, brew_config_id: 2 },
+    { article_id: 2, brew_config_id: 1 },
+  ]);
+  const removed = await action({
+    kind: 'delete_feed',
+    id: 1,
+    confirm: true,
+    requestId: 'feature_feed_123456',
+  });
+  expect(await rows('article_brew_features')).toEqual([]);
+  await undo(removed.id);
+  await equivalent();
+  expect(await rows('article_brew_features')).toEqual([
+    { article_id: 1, brew_config_id: 2 },
+    { article_id: 2, brew_config_id: 1 },
+  ]);
+  expect((await rows('articles')).every((a) => a.highlight_color === null)).toBe(true);
+  expect(await rows('rule_logs')).toEqual([]);
+  await both('UPDATE rules SET actions_json=\'[{"type":"exclude_from_brew"}]\' WHERE id=1');
+  const excluded = await action({
+    kind: 'apply_rule',
+    id: 1,
+    days: 90,
+    confirm: true,
+    requestId: 'excluded_rule_123456',
+  });
+  expect(await rows('article_brew_features')).toEqual([]);
+  await undo(excluded.id);
+  await equivalent();
+  expect(await rows('article_brew_features')).toEqual([
+    { article_id: 1, brew_config_id: 2 },
+    { article_id: 2, brew_config_id: 1 },
+  ]);
 });
 
 it('replays identical committed and undone requests across fresh invocations and rejects different arguments', async () => {
