@@ -6,6 +6,7 @@ import { Button, Wordmark } from './components/controls';
 import { AgentMode } from './components/AgentMode';
 import { WebMcpProvider } from './webmcp/WebMcpProvider';
 import { ClientTransferRecovery } from './components/ClientTransferRecovery';
+import { PhoneNavigation } from './components/PhoneNavigation';
 import { FeedManager } from './FeedManager';
 import { Component, type ReactNode, lazy, Suspense, useEffect, useRef, useState } from 'react';
 const Reader = lazy(() => import('./Reader').then((module) => ({ default: module.Reader })));
@@ -36,6 +37,10 @@ export function App() {
       const resolved = theme === 'system' ? (media.matches ? 'dark' : 'light') : theme;
       document.documentElement.dataset.theme = theme;
       document.documentElement.dataset.resolvedTheme = resolved;
+      const color = getComputedStyle(document.documentElement)
+        .getPropertyValue('--brew-bg-surface')
+        .trim();
+      if (color) document.querySelector('meta[name="theme-color"]')?.setAttribute('content', color);
     };
     apply();
     media.addEventListener('change', apply);
@@ -46,7 +51,10 @@ export function App() {
       <ClientTransferRecovery>
         <AgentMode>
           <WebMcpProvider>
-            <AppContent />
+            <div className="brew-phone-content">
+              <AppContent />
+            </div>
+            <PhoneNavigation />
           </WebMcpProvider>
         </AgentMode>
       </ClientTransferRecovery>

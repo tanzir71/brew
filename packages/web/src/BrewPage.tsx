@@ -16,7 +16,9 @@ import { AppSidebar } from './components/AppSidebar';
 import { TopBar } from './components/patterns';
 import { Button } from './components/controls';
 import { ModalSheet } from './components/Sheet';
+import { PhoneBrewHeader } from './components/PhoneNavigation';
 import { BrewRead } from './brew/BrewRead';
+import { BrewFormats } from './brew/BrewFormats';
 import { useBrewReadState } from './brew/useBrewReadState';
 import { usePageAlternates } from './hooks/usePageAlternates';
 import { useCapabilities } from './hooks/useCapabilities';
@@ -237,6 +239,16 @@ export function BrewPage({ preferences }: { preferences: ReactNode }) {
           </Suspense>
         ) : (
           <>
+            <PhoneBrewHeader
+              brews={
+                configs.data?.length
+                  ? configs.data.map((value) => ({ id: String(value.id), name: value.name }))
+                  : [{ id: '', name: 'Your Brews' }]
+              }
+              brewId={String(selected ?? '')}
+              onBrewChange={(id) => choose(Number(id))}
+              onMore={() => setMore(true)}
+            />
             <TopBar
               brews={
                 configs.data?.length
@@ -310,6 +322,31 @@ export function BrewPage({ preferences }: { preferences: ReactNode }) {
         )}
         <ModalSheet open={more} onClose={() => setMore(false)} title="Brew options">
           <div className="brew-options">
+            <Button
+              variant="secondary"
+              className="brew-phone-more-action"
+              disabled={selected === null}
+              onClick={() => {
+                setMore(false);
+                startCompose();
+              }}
+            >
+              Compose this Brew
+            </Button>
+            <Button
+              variant="secondary"
+              className="brew-phone-more-action"
+              disabled={
+                !issue?.sections.some((section) => section.items.length) ||
+                !capabilities.data?.actions?.undo
+              }
+              onClick={() => {
+                setMore(false);
+                setMarkAll(true);
+              }}
+            >
+              Mark all read
+            </Button>
             <Button disabled={creating} onClick={() => void create()}>
               New Brew
             </Button>
@@ -320,7 +357,23 @@ export function BrewPage({ preferences }: { preferences: ReactNode }) {
             >
               Generate now
             </Button>
-            <a href="/?view=feeds">Manage feeds</a>
+            <a href={agentPageHref('/?view=feeds')}>Manage feeds</a>
+            {issue && (
+              <div className="brew-phone-more-formats">
+                <nav aria-label="Brew contents">
+                  {issue.sections.map((section) => (
+                    <a
+                      key={section.id}
+                      href={`#section-${encodeURIComponent(section.id)}`}
+                      onClick={() => setMore(false)}
+                    >
+                      {section.title}
+                    </a>
+                  ))}
+                </nav>
+                <BrewFormats snapshot={issue} advertise={false} />
+              </div>
+            )}
             {preferences}
             <label>
               Edition date

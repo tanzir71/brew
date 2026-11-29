@@ -37,34 +37,42 @@ export function AppSidebar({
   detailedLibrary = false,
   savedSearches: sharedSearches,
   navigationRef,
+  collapsible = true,
 }: {
   activeHref?: string;
   label?: string;
   detailedLibrary?: boolean;
   savedSearches?: ReturnType<typeof useSavedSearches>;
   navigationRef?: Ref<HTMLElement>;
+  collapsible?: boolean;
 }) {
   const activeUrl = new URL(activeHref, location.origin);
   activeUrl.searchParams.delete('agent');
   activeHref = activeUrl.pathname + activeUrl.search;
   const readerRoute = parseReaderPage(activeUrl);
   const search = useRef<HTMLInputElement>(null);
+  const sidebar = useRef<HTMLElement>(null);
   const sidebarId = useId();
-  const [collapsed, setCollapsed] = useState(sidebarCollapsed);
+  const [collapsedPreference, setCollapsed] = useState(sidebarCollapsed);
+  const collapsed = collapsible && collapsedPreference;
   const [sidebarNotice, setSidebarNotice] = useState('');
-  const changeSidebar = useCallback(async (value: boolean) => {
-    setCollapsed(value);
-    try {
-      await withClientStateWrite(() =>
-        localStorage.setItem('brew:sidebar-collapsed', String(value)),
-      );
-      setSidebarNotice('');
-    } catch {
-      setSidebarNotice(
-        'Sidebar changed for this page. Browser storage could not save this choice.',
-      );
-    }
-  }, []);
+  const changeSidebar = useCallback(
+    async (value: boolean) => {
+      if (!collapsible) return;
+      setCollapsed(value);
+      try {
+        await withClientStateWrite(() =>
+          localStorage.setItem('brew:sidebar-collapsed', String(value)),
+        );
+        setSidebarNotice('');
+      } catch {
+        setSidebarNotice(
+          'Sidebar changed for this page. Browser storage could not save this choice.',
+        );
+      }
+    },
+    [collapsible],
+  );
   useLayoutEffect(() => {
     const focusSearch = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
@@ -73,6 +81,7 @@ export function AppSidebar({
         event.ctrlKey ||
         event.metaKey ||
         event.altKey ||
+        !sidebar.current?.getClientRects().length ||
         target?.isContentEditable ||
         target?.closest('input, textarea, select')
       )
@@ -124,7 +133,7 @@ export function AppSidebar({
       <span className="runs-nav-count">{value}</span>
     ) : null;
   return (
-    <aside className="runs-library" aria-label={label} data-collapsed={collapsed}>
+    <aside ref={sidebar} className="runs-library" aria-label={label} data-collapsed={collapsed}>
       <header className="runs-library-header">
         <a className="runs-wordmark" href={agentPageHref('/?view=brew')} aria-label="Brew home">
           <Wordmark />

@@ -1,0 +1,396 @@
+/* Figma 17:2314. Device safe areas are supplied by the browser, not painted chrome. */
+:root {
+  --brew-safe-top: env(safe-area-inset-top, 0px);
+  --brew-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --brew-phone-nav-height: calc(57px + max(8px, var(--brew-safe-bottom)));
+}
+.brew-phone-navigation,
+.brew-phone-header,
+.brew-phone-date,
+.brew-phone-lede,
+.brew-phone-progress,
+.brew-phone-section-count.brew-button {
+  display: none;
+}
+.brew-phone-more-action.brew-button {
+  display: none;
+}
+.brew-phone-more-formats {
+  display: none;
+}
+.brew-phone-read-time {
+  display: none;
+}
+.brew-read-source > .brew-read-time {
+  display: block;
+}
+.brew-section-desktop-action {
+  display: inline-flex;
+}
+.brew-hero-picture {
+  display: block;
+}
+.brew-phone-search,
+.brew-phone-section-actions {
+  display: grid;
+  gap: 12px;
+}
+.brew-phone-search input {
+  width: 100%;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--brew-border-strong);
+  border-radius: 8px;
+  background: var(--brew-bg-surface);
+  color: var(--brew-text-primary);
+  font: 400 16px/24px var(--brew-font-ui);
+}
+.brew-phone-section-actions > a {
+  min-height: 32px;
+  text-decoration: underline;
+}
+.brew-phone-library .runs-library {
+  display: block;
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+}
+.brew-phone-library .runs-library-nav {
+  display: block;
+}
+.brew-phone-library .runs-search {
+  display: flex;
+}
+.brew-phone-library .runs-sidebar-toggle {
+  display: none;
+}
+.brew-phone-library .runs-library-header {
+  padding-bottom: 12px;
+}
+
+@media (max-width: 760px) {
+  .brew-desktop-read-time {
+    display: none;
+  }
+  .brew-phone-read-time {
+    display: inline;
+  }
+  .brew-read-source > .brew-read-time {
+    padding-inline-start: 3px;
+  }
+  .brew-phone-more-action.brew-button {
+    display: inline-flex;
+  }
+  .brew-phone-more-formats {
+    display: grid;
+    gap: 16px;
+  }
+  .brew-phone-more-formats nav {
+    display: grid;
+    gap: 8px;
+  }
+  .brew-phone-more-formats nav a {
+    min-height: 24px;
+    text-decoration: underline;
+  }
+  html {
+    scroll-padding-bottom: calc(var(--brew-phone-nav-height) + 16px);
+  }
+  .brew-phone-content {
+    padding-top: var(--brew-safe-top);
+    padding-bottom: var(--brew-phone-nav-height);
+  }
+  .brew-phone-content:has(> .brew-read-app:not(.brew-compose-app)) {
+    padding-top: 0;
+  }
+  .runs-app > .runs-library {
+    display: none;
+  }
+  .brew-phone-navigation {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 40;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    padding: 8px max(8px, env(safe-area-inset-right, 0px)) max(8px, var(--brew-safe-bottom))
+      max(8px, env(safe-area-inset-left, 0px));
+    border-top: 1px solid var(--brew-border-default);
+    background: var(--brew-bg-surface);
+    color: var(--brew-text-caption);
+  }
+  .brew-phone-navigation > :is(a, .brew-button) {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    height: 48px;
+    min-height: 48px;
+    padding: 4px 0;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: inherit;
+    font: 400 12px/16px var(--brew-font-ui);
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .brew-phone-navigation > [aria-current='page'] {
+    color: var(--brew-text-primary);
+  }
+  .brew-phone-navigation > :focus-visible {
+    outline: 2px solid var(--brew-text-primary);
+    outline-offset: -2px;
+  }
+  .brew-phone-navigation > :hover {
+    background: var(--brew-bg-subtle);
+  }
+  .brew-phone-navigation .brew-exported-icon {
+    flex-shrink: 0;
+  }
+  .brew-read-app {
+    display: block;
+    padding: 0;
+    background: var(--brew-bg-surface);
+  }
+  .brew-read-main {
+    min-height: calc(100svh - var(--brew-phone-nav-height));
+    border: 0;
+    border-radius: 0;
+  }
+  .brew-read-main > .brew-topbar {
+    display: none;
+  }
+  .brew-phone-header {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: calc(38px + var(--brew-safe-top));
+    padding: calc(10px + var(--brew-safe-top)) max(16px, env(safe-area-inset-right, 0px)) 10px
+      max(16px, env(safe-area-inset-left, 0px));
+    background: var(--brew-bg-surface);
+    color: var(--brew-text-primary);
+  }
+  .brew-phone-header > .brew-exported-icon {
+    flex-shrink: 0;
+  }
+  .brew-phone-switcher {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    min-height: 24px;
+    font: 500 13px/16px var(--brew-font-ui);
+  }
+  .brew-phone-brew-name {
+    min-width: 0;
+    max-width: min(45vw, 200px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .brew-phone-switcher:focus-within {
+    outline: 2px solid var(--brew-text-primary);
+    outline-offset: 2px;
+    border-radius: 2px;
+  }
+  .brew-phone-switcher select {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    appearance: none;
+    border: 0;
+    border-radius: 2px;
+    min-height: 24px;
+    min-width: 24px;
+    width: 100%;
+    padding: 0;
+    background: transparent;
+    color: var(--brew-text-primary);
+    font: 500 16px/24px var(--brew-font-ui);
+    text-overflow: ellipsis;
+    cursor: pointer;
+  }
+  .brew-phone-switcher > .brew-exported-icon {
+    pointer-events: none;
+    color: var(--brew-text-caption);
+    flex-shrink: 0;
+  }
+  .brew-phone-header .brew-phone-header-action {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    min-width: 24px;
+    height: 24px;
+    min-height: 24px;
+    padding: 0;
+    margin-inline: -3px;
+    border: 0;
+    color: var(--brew-text-soft);
+  }
+  .brew-read-body {
+    display: block;
+    padding: 16px max(20px, env(safe-area-inset-right, 0px)) 32px
+      max(20px, env(safe-area-inset-left, 0px));
+  }
+  .brew-reading-rail {
+    display: none;
+  }
+  .brew-masthead {
+    gap: 0;
+    padding-bottom: 0;
+  }
+  .brew-masthead h1 {
+    font: 400 36px/42px var(--brew-font-reading);
+    letter-spacing: -0.54px;
+  }
+  .brew-masthead .type-reading-lede {
+    font: 400 17px/25px var(--brew-font-reading);
+    letter-spacing: -0.085px;
+  }
+  .brew-desktop-date,
+  .brew-desktop-lede,
+  .brew-edition-meta {
+    display: none;
+  }
+  .brew-phone-date,
+  .brew-phone-lede {
+    display: inline;
+  }
+  .brew-phone-progress {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    padding: 14px 0 18px;
+    font: 400 12px/16px var(--brew-font-ui);
+    color: var(--brew-text-caption);
+  }
+  .brew-phone-progress progress {
+    flex: 0 1 220px;
+    width: 220px;
+    min-width: 24px;
+    height: 3px;
+  }
+  .brew-phone-progress > span {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+  .brew-edition-section > header {
+    flex-wrap: nowrap;
+    gap: 8px;
+    padding: 22px 0 14px;
+  }
+  .brew-edition-section > header h2 {
+    width: auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .brew-edition-section > header > .brew-spacer {
+    display: block;
+  }
+  .brew-edition-section > header > :is(.brew-section-total, .brew-section-desktop-action) {
+    display: none;
+  }
+  .brew-phone-section-count.brew-button {
+    display: inline-flex;
+    flex-shrink: 0;
+    justify-content: flex-end;
+    width: auto;
+    min-width: 24px;
+    height: 24px;
+    min-height: 24px;
+    border: 0;
+    padding: 0;
+    color: var(--brew-text-caption);
+    font: 400 12px/16px var(--brew-font-ui);
+  }
+  .brew-layout--lead .brew-read-item--lead {
+    padding-bottom: 16px;
+  }
+  .brew-layout--lead .brew-hero-image {
+    aspect-ratio: 7 / 4;
+    margin-bottom: 12px;
+  }
+  .brew-layout--lead .brew-read-item--lead .brew-read-item-copy {
+    gap: 8px;
+  }
+  .brew-layout--lead .brew-read-item--lead h3 {
+    font: 500 22px/28px var(--brew-font-reading);
+    letter-spacing: -0.22px;
+  }
+  .brew-layout--lead .brew-read-item--magazine {
+    border-bottom: 1px solid var(--brew-border-default);
+  }
+  .brew-layout--lead .brew-read-item--magazine .brew-read-item-body {
+    padding: 14px 0;
+  }
+  .brew-layout--lead .brew-read-item--magazine h3 {
+    font: 500 18px/24px var(--brew-font-reading);
+    letter-spacing: -0.09px;
+  }
+  .brew-layout--lead .brew-read-item--magazine .brew-magazine-image,
+  .brew-layout--lead .brew-read-excerpt:not(.brew-read-excerpt--full) {
+    display: none;
+  }
+  .brew-read-source {
+    flex-wrap: nowrap;
+    gap: 0;
+    font: 400 12px/16px var(--brew-font-ui);
+  }
+  .brew-read-source > .brew-avatar {
+    margin-right: 8px;
+    flex-shrink: 0;
+  }
+  .brew-read-source > span:nth-child(2) {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .brew-read-source > span:last-child {
+    flex-shrink: 0;
+  }
+  .brew-read-actions {
+    flex-wrap: wrap;
+  }
+  .brew-read-status,
+  .brew-undo-toast {
+    bottom: calc(var(--brew-phone-nav-height) + 16px);
+  }
+  .runs-app.reader-app {
+    min-height: calc(100svh - var(--brew-phone-nav-height) - var(--brew-safe-top));
+  }
+  .reader-main {
+    display: flex;
+    flex-direction: column;
+    height: calc(100dvh - var(--brew-phone-nav-height) - var(--brew-safe-top) - 16px);
+  }
+  .reader-results,
+  .reader-workspace {
+    flex: 1;
+    min-height: 0;
+    height: auto;
+  }
+  .runs-app.letters-app {
+    height: calc(100dvh - var(--brew-phone-nav-height) - var(--brew-safe-top));
+    min-height: 0;
+  }
+  .letters-main {
+    height: calc(100dvh - var(--brew-phone-nav-height) - var(--brew-safe-top) - 16px);
+  }
+  .reader-list-body {
+    scroll-padding-bottom: 16px;
+  }
+  .brew-sheet {
+    max-height: calc(100dvh - var(--brew-safe-top) - var(--brew-safe-bottom) - 24px);
+  }
+}

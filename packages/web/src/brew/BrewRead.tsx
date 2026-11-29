@@ -1,5 +1,6 @@
 import { ReadingMarkup } from '../components/ReadingMarkup';
 import { readingLink } from '../readingLink';
+import { agentPageHref } from '../agentLocation';
 import {
   useEffect,
   useLayoutEffect,
@@ -23,6 +24,7 @@ import { letterDate, senderInitial } from '../newsletters/dates';
 import { newsletterCleaningLabel } from '../newsletters/cleaning';
 import { useBulkRead } from '../hooks/useBulkRead';
 import { BulkReadUi } from '../components/BulkReadUi';
+import { ModalSheet } from '../components/Sheet';
 const ArticleReader = lazy(() =>
   import('../ArticleReader').then((module) => ({ default: module.ArticleReader })),
 );
@@ -73,6 +75,17 @@ function imageSource(value: string) {
       ? value
       : `/api/img?src=${encodeURIComponent(value)}`;
 }
+function phoneArtwork(value: string) {
+  try {
+    const url = new URL(value, location.origin);
+    return url.origin === location.origin &&
+      /\/figma\/read\/lead-(light|dark)\.svg$/.test(url.pathname)
+      ? '/figma/phone/23863.svg'
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 export function BrewRead({
   snapshot,
@@ -98,6 +111,12 @@ export function BrewRead({
     initialSelected > 0 ? initialSelected : null,
   );
   const [open, setOpen] = useState<number | null>(null);
+  const [sectionMenu, setSectionMenu] = useState<{
+    title: string;
+    items: BrewItem[];
+    newsletter: boolean;
+  } | null>(null);
+  const sectionMenuTrigger = useRef<HTMLButtonElement | null>(null);
   const [activeSection, setActiveSection] = useState(snapshot?.sections[0]?.id ?? '');
   const [singleBusy, setBusy] = useState(false);
   const bulk = useBulkRead(`brew:${snapshot?.id ?? 'empty'}`);
@@ -219,22 +238,41 @@ export function BrewRead({
         <main className="brew-edition" data-brew-id={snapshot.id}>
           <header className="brew-masthead">
             <p className="type-ui-caption">
-              <time dateTime={snapshot.generatedAt}>
-                {format(
-                  snapshot.generatedAt,
-                  { weekday: 'long', day: 'numeric', month: 'long' },
-                  issueTimeZone,
-                )}
-              </time>{' '}
-              · No. {'issueNumber' in snapshot ? snapshot.issueNumber : snapshot.id}
+              <span className="brew-desktop-date">
+                <time dateTime={snapshot.generatedAt}>
+                  {format(
+                    snapshot.generatedAt,
+                    { weekday: 'long', day: 'numeric', month: 'long' },
+                    issueTimeZone,
+                  )}
+                </time>{' '}
+                · No. {'issueNumber' in snapshot ? snapshot.issueNumber : snapshot.id}
+              </span>
+              <span className="brew-phone-date">
+                <time dateTime={snapshot.generatedAt}>
+                  {format(
+                    snapshot.generatedAt,
+                    { weekday: 'short', day: 'numeric', month: 'short' },
+                    issueTimeZone,
+                  )}
+                </time>{' '}
+                · No. {'issueNumber' in snapshot ? snapshot.issueNumber : snapshot.id}
+              </span>
             </p>
             <h1 tabIndex={-1} className="type-display-l">
               {snapshot.configName}
             </h1>
             <p className="type-reading-lede">
-              {items.length
-                ? `${numberWords(items.length).replace(/^./, (letter) => letter.toUpperCase())} ${items.length === 1 ? 'story' : 'stories'} from ${numberWords(sources)} ${sources === 1 ? 'source' : 'sources'}. About ${numberWords(minutes)} minutes, then you’re done.`
-                : 'Nothing new for this edition. Enjoy the quiet.'}
+              <span className="brew-desktop-lede">
+                {items.length
+                  ? `${numberWords(items.length).replace(/^./, (letter) => letter.toUpperCase())} ${items.length === 1 ? 'story' : 'stories'} from ${numberWords(sources)} ${sources === 1 ? 'source' : 'sources'}. About ${numberWords(minutes)} minutes, then you’re done.`
+                  : 'Nothing new for this edition. Enjoy the quiet.'}
+              </span>
+              <span className="brew-phone-lede">
+                {items.length
+                  ? `${numberWords(items.length).replace(/^./, (letter) => letter.toUpperCase())} ${items.length === 1 ? 'story' : 'stories'}, about ${numberWords(minutes)} ${minutes === 1 ? 'minute' : 'minutes'}.`
+                  : 'Nothing new for this edition. Enjoy the quiet.'}
+              </span>
             </p>
             <div className="brew-edition-meta">
               <span>
@@ -254,6 +292,17 @@ export function BrewRead({
               <span>
                 <Icon name="filter" size={14} />
                 {rules} {rules === 1 ? 'rule' : 'rules'} applied
+              </span>
+            </div>
+            <div className="brew-phone-progress brew-reading-progress">
+              <progress
+                aria-label="Brew reading progress"
+                aria-valuetext={`${read} of ${items.length} stories read`}
+                max={Math.max(1, items.length)}
+                value={read}
+              />
+              <span>
+                {read} of {items.length}
               </span>
             </div>
           </header>
@@ -316,6 +365,23 @@ export function BrewRead({
                     {section.title}
                   </h2>
                   <span className="brew-spacer" />
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="brew-phone-section-count"
+                    aria-label={`Section actions: ${section.title}`}
+                    aria-haspopup="dialog"
+                    onClick={(event) => {
+                      sectionMenuTrigger.current = event.currentTarget;
+                      setSectionMenu({
+                        title: section.title,
+                        items: section.items,
+                        newsletter: newsletterSection,
+                      });
+                    }}
+                  >
+                    {section.items.length}
+                  </Button>
                   <span className="brew-section-total">
                     {newsletterSection ? (
                       `${section.items.length} ${section.items.length === 1 ? 'letter' : 'letters'} · ${senderCount} ${senderCount === 1 ? 'sender' : 'senders'}`
@@ -326,39 +392,41 @@ export function BrewRead({
                       </>
                     )}
                   </span>
-                  {newsletterSection ? (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      icon={<Icon name="inbox" size={14} />}
-                      onClick={() => window.location.assign('/letters')}
-                    >
-                      Open inbox
-                    </Button>
-                  ) : (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      icon={<Icon name="check" size={14} />}
-                      disabled={
-                        busy ||
-                        !bulk.capable ||
-                        !state.data ||
-                        !section.items.some(
-                          (item) => current(item).available && !current(item).readAt,
-                        )
-                      }
-                      onClick={(event) =>
-                        void bulk.ask(
-                          { kind: 'items', ids: section.items.map((item) => item.id) },
-                          `Mark ${section.title} read?`,
-                          event.currentTarget,
-                        )
-                      }
-                    >
-                      Mark section read
-                    </Button>
-                  )}
+                  <span className="brew-section-desktop-action">
+                    {newsletterSection ? (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        icon={<Icon name="inbox" size={14} />}
+                        onClick={() => window.location.assign('/letters')}
+                      >
+                        Open inbox
+                      </Button>
+                    ) : (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        icon={<Icon name="check" size={14} />}
+                        disabled={
+                          busy ||
+                          !bulk.capable ||
+                          !state.data ||
+                          !section.items.some(
+                            (item) => current(item).available && !current(item).readAt,
+                          )
+                        }
+                        onClick={(event) =>
+                          void bulk.ask(
+                            { kind: 'items', ids: section.items.map((item) => item.id) },
+                            `Mark ${section.title} read?`,
+                            event.currentTarget,
+                          )
+                        }
+                      >
+                        Mark section read
+                      </Button>
+                    )}
+                  </span>
                 </header>
                 {'divider' in section && section.divider && (
                   <p className="brew-section-lede type-reading-lede">{section.divider}</p>
@@ -427,7 +495,7 @@ export function BrewRead({
               >
                 Read yesterday’s
               </Button>
-              <a href="/?view=reader&scope=all">
+              <a href={agentPageHref('/?view=reader&scope=all')}>
                 Browse all articles <Icon name="arrow-right" size={14} />
               </a>
             </div>
@@ -489,6 +557,47 @@ export function BrewRead({
         {message}
       </div>
       <BulkReadUi action={bulk} counted />
+      <ModalSheet
+        open={sectionMenu !== null}
+        onClose={() => setSectionMenu(null)}
+        title={sectionMenu?.title ?? 'Section actions'}
+        returnFocusRef={sectionMenuTrigger}
+      >
+        {sectionMenu && (
+          <div className="brew-phone-section-actions">
+            <p>
+              {sectionMenu.items.length} {sectionMenu.newsletter ? 'letters' : 'stories'} in this
+              section.
+            </p>
+            {sectionMenu.newsletter ? (
+              <a href={agentPageHref('/letters')}>Open inbox</a>
+            ) : (
+              <Button
+                variant="secondary"
+                disabled={
+                  busy ||
+                  !bulk.capable ||
+                  !state.data ||
+                  !sectionMenu.items.some(
+                    (item) => current(item).available && !current(item).readAt,
+                  )
+                }
+                onClick={(event) => {
+                  const section = sectionMenu;
+                  setSectionMenu(null);
+                  void bulk.ask(
+                    { kind: 'items', ids: section.items.map((item) => item.id) },
+                    `Mark ${section.title} read?`,
+                    sectionMenuTrigger.current ?? event.currentTarget,
+                  );
+                }}
+              >
+                Mark section read
+              </Button>
+            )}
+          </div>
+        )}
+      </ModalSheet>
       {open !== null && (
         <Suspense fallback={<p role="status">Loading article…</p>}>
           <ArticleReader
@@ -553,7 +662,12 @@ function ReadItem({
       onFocusCapture={onSelect}
     >
       {layout === 'lead' && item.imageUrl && (
-        <img className="brew-hero-image" src={imageSource(item.imageUrl)} alt="" />
+        <picture className="brew-hero-picture">
+          {phoneArtwork(item.imageUrl) && (
+            <source media="(max-width: 760px)" srcSet={phoneArtwork(item.imageUrl)} />
+          )}
+          <img className="brew-hero-image" src={imageSource(item.imageUrl)} alt="" />
+        </picture>
       )}
       <div className="brew-read-item-body">
         <div className="brew-read-item-copy">
@@ -570,8 +684,11 @@ function ReadItem({
             <div className="brew-read-source">
               <Avatar id={state.feedId ?? item.feedTitle} initial={item.feedTitle.slice(0, 1)} />
               <span>{item.feedTitle}</span>
-              <span>
-                · {item.readTimeMinutes} min{layout === 'lead' ? ' read' : ''}
+              <span className="brew-read-time">
+                <span className="brew-desktop-read-time">
+                  · {item.readTimeMinutes} min{layout === 'lead' ? ' read' : ''}
+                </span>
+                <span className="brew-phone-read-time">· {item.readTimeMinutes} min</span>
               </span>
               {state.readAt && (
                 <span>
@@ -590,7 +707,13 @@ function ReadItem({
                   : 'type-title-s'
             }
           >
-            <button type="button" aria-pressed={selected} onClick={onSelect}>
+            <button
+              type="button"
+              aria-pressed={selected}
+              onClick={() =>
+                window.matchMedia('(max-width: 760px)').matches ? onOpen() : onSelect()
+              }
+            >
               {item.title}
             </button>
           </h3>

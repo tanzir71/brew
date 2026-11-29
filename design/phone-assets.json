@@ -1,0 +1,87 @@
+{
+  "fileKey": "NcqNdBhgeg6om2CCZwrYV8",
+  "nodeId": "17:2314",
+  "sessionId": "2e723d39-9e4a-436d-a7df-9db3a04712d2",
+  "assets": [
+    {
+      "file": "packages/web/public/figma/phone/bbf9f.svg",
+      "slot": "header more",
+      "width": 20,
+      "height": 20,
+      "root": "<svg preserveAspectRatio=\"none\" overflow=\"visible\" style=\"display: block;\" width=\"20\" height=\"20\" viewBox=\"0 0 20 20\" fill=\"none\" xmlns=\"http://www.w3.org/2000/svg\">",
+      "sha256": "8d17ed1d08053ac47a645406dc0f9f6c2b0d7abf4cc11b2d4cc963701a6b3441"
+    },
+    {
+      "file": "packages/web/public/figma/phone/f7956.svg",
+      "slot": "header search",
+      "width": 20,
+      "height": 20,
+      "root": "<svg preserveAspectRatio=\"none\" overflow=\"visible\" style=\"display: block;\" width=\"20\" height=\"20\" viewBox=\"0 0 20 20\" fill=\"none\" xmlns=\"http://www.w3.org/2000/svg\">",
+      "sha256": "8c1aa6841708666383344c56655c8a05538bce9ed0e9a087be0f598d10f2910e"
+    },
+    {
+      "file": "packages/web/public/figma/phone/1f852.svg",
+      "slot": "header Brew",
+      "width": 18,
+      "height": 18,
+      "root": "<svg preserveAspectRatio=\"none\" overflow=\"visible\" style=\"display: block;\" width=\"18\" height=\"18\" viewBox=\"0 0 18 18\" fill=\"none\" xmlns=\"http://www.w3.org/2000/svg\">",
+      "sha256": "13fb0789b65c0f27ee5e7302d9bc638af852faeb3ed3bb4c4ef80499483d5bff"
+    },
+    {
+      "file": "packages/web/public/figma/phone/2ca4f.svg",
+      "slot": "header chevron",
+      "width": 14,
+      "height": 14,
+      "root": "<svg preserveAspectRatio=\"none\" overflow=\"visible\" style=\"display: block;\" width=\"14\" height=\"14\" viewBox=\"0 0 14 14\" fill=\"none\" xmlns=\"http://www.w3.org/2000/svg\">",
+      "sha256": "1f7e27ab42890ed8c3c72c45a95df7c421dc7b45aa3fd4da8054ecb1b5b8edbd"
+    },
+    {
+      "file": "packages/web/public/figma/phone/23863.svg",
+      "slot": "sample lead image",
+      "width": 350,
+      "height": 200,
+      "root": "<svg preserveAspectRatio=\"none\" overflow=\"visible\" style=\"display: block;\" width=\"350\" height=\"200\" viewBox=\"0 0 350 200\" fill=\"none\" xmlns=\"http://www.w3.org/2000/svg\">",
+      "sha256": "183fc8c429778bd7ab684ff5a32268cdfb1c2a60698fa0a1fcd9d92941265fb6"
+    },
+    {
+      "file": "packages/web/public/figma/phone/e5300.svg",
+      "slot": "Brews tab",
+      "width": 20,
+      "height": 20,
+      "root": "<svg preserveAspectRatio=\"none\" overflow=\"visible\" style=\"display: block;\" width=\"20\" height=\"20\" viewBox=\"0 0 20 20\" fill=\"none\" xmlns=\"http://www.w3.org/2000/svg\">",
+      "sha256": "5d9c40d967433fc175493043c51af185c7891d60253a8014dd2870a3020ed0ab"
+    },
+    {
+      "file": "packages/web/public/figma/phone/21715.svg",
+      "slot": "Letters tab",
+      "width": 20,
+      "height": 20,
+      "root": "<svg preserveAspectRatio=\"none\" overflow=\"visible\" style=\"display: block;\" width=\"20\" height=\"20\" viewBox=\"0 0 20 20\" fill=\"none\" xmlns=\"http://www.w3.org/2000/svg\">",
+      "sha256": "b4f1bcb1bfc892675e32b48c1abce374ba97e13146f53b324bda1cae6033908d"
+    },
+    {
+      "file": "packages/web/public/figma/phone/a8369.svg",
+      "slot": "Today tab",
+      "width": 20,
+      "height": 20,
+      "root": "<svg preserveAspectRatio=\"none\" overflow=\"visible\" style=\"display: block;\" width=\"20\" height=\"20\" viewBox=\"0 0 20 20\" fill=\"none\" xmlns=\"http://www.w3.org/2000/svg\">",
+      "sha256": "29eed24385bb2853405d5ae18ac89901222aa3b23c356241753ae2ffff9224e8"
+    },
+    {
+      "file": "packages/web/public/figma/phone/53b3f.svg",
+      "slot": "Library tab",
+      "width": 20,
+      "height": 20,
+      "root": "<svg preserveAspectRatio=\"none\" overflow=\"visible\" style=\"display: block;\" width=\"20\" height=\"20\" viewBox=\"0 0 20 20\" fill=\"none\" xmlns=\"http://www.w3.org/2000/svg\">",
+      "sha256": "47f5d4dafb45d87a5a003c87479976aeda6fbebf5851b104e62f86eee5e362cf"
+    },
+    {
+      "file": "packages/web/public/figma/phone/649aa.svg",
+      "slot": "Search tab",
+      "width": 20,
+      "height": 20,
+      "root": "<svg preserveAspectRatio=\"none\" overflow=\"visible\" style=\"display: block;\" width=\"20\" height=\"20\" viewBox=\"0 0 20 20\" fill=\"none\" xmlns=\"http://www.w3.org/2000/svg\">",
+      "sha256": "77bbc6f583c28818c1b44f06b510321a99f8f8060b3354be6e3b10068191fca2"
+    }
+  ]
+}

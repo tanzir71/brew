@@ -9,7 +9,13 @@ import { Badge } from '../components/Badge';
 import { composeJson } from './useComposeDraft';
 import { agentPageHref } from '../agentLocation';
 
-export function BrewFormats({ snapshot }: { snapshot: BrewIssue }) {
+export function BrewFormats({
+  snapshot,
+  advertise = true,
+}: {
+  snapshot: BrewIssue;
+  advertise?: boolean;
+}) {
   const caps = useCapabilities();
   const twins = Boolean(caps.data?.outputs?.twins);
   const feeds = Boolean(caps.data?.outputs?.feed);
@@ -34,8 +40,9 @@ export function BrewFormats({ snapshot }: { snapshot: BrewIssue }) {
             ? 'Checking feed'
             : 'Feed is off';
   const path = brewIssuePath(snapshot);
-  useTextAlternates(twins ? path : null);
+  useTextAlternates(advertise && twins ? path : null);
   useEffect(() => {
+    if (!advertise) return;
     const links = [
       ...(feed
         ? [
@@ -52,7 +59,7 @@ export function BrewFormats({ snapshot }: { snapshot: BrewIssue }) {
       return link;
     });
     return () => links.forEach((link) => link.remove());
-  }, [snapshot.brewConfigId, feed]);
+  }, [snapshot.brewConfigId, feed, advertise]);
   return (
     <div className="brew-format-links">
       <h2>Open this Brew as</h2>

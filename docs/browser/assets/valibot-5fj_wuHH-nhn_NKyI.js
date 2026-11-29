@@ -1,1 +1,0 @@
-import{a as e,i as t,o as n}from"./index-amyflMSd.js";async function r(){try{let{toJsonSchema:t}=await n(async()=>{let{toJsonSchema:e}=await import(`./standard-json-ig2t0wRt.js`);return{toJsonSchema:e}},[],import.meta.url);return((n,r)=>t(n,{typeMode:e(r)??`input`,...r}))}catch{throw new t(`@valibot/to-json-schema`)}}export{r as default};

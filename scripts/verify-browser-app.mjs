@@ -681,6 +681,68 @@ try {
       report.checks.push(
         'reload between durable SQL replacement and browser acknowledgement resumes the same transfer and complete Undo',
       );
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto(origin + prefix + '#/b/1/1');
+      const phoneNav = page.getByRole('navigation', { name: 'Library', exact: true });
+      await expect(phoneNav.getByRole('link', { name: 'Brews', exact: true })).toHaveAttribute(
+        'aria-current',
+        'page',
+      );
+      const manifestHref = await page.locator('link[rel="manifest"]').getAttribute('href');
+      assert(manifestHref);
+      const manifestUrl = new URL(manifestHref, origin + prefix);
+      const manifest = await (await page.request.get(manifestUrl.href)).json();
+      assert.equal(new URL(manifest.start_url, manifestUrl).href, origin + prefix);
+      assert.equal(new URL(manifest.scope, manifestUrl).href, origin + prefix);
+      const sidebarChoice = await page.evaluate(() =>
+        localStorage.getItem('brew:sidebar-collapsed'),
+      );
+      await phoneNav.getByRole('button', { name: 'Library', exact: true }).click();
+      await expect(
+        page
+          .getByRole('dialog', { name: 'Library', exact: true })
+          .getByRole('link', { name: 'Settings', exact: true }),
+      ).toBeVisible();
+      await page.keyboard.press('Escape');
+      assert.equal(
+        await page.evaluate(() => localStorage.getItem('brew:sidebar-collapsed')),
+        sidebarChoice,
+      );
+      await phoneNav.getByRole('button', { name: 'Search', exact: true }).click();
+      const phoneSearch = page.getByRole('dialog', { name: 'Search library', exact: true });
+      await phoneSearch
+        .getByRole('searchbox', { name: 'Search library', exact: true })
+        .fill('quiet');
+      await phoneSearch.getByRole('button', { name: 'Search', exact: true }).click();
+      await expect(page.getByRole('heading', { name: '“quiet”', exact: true })).toBeVisible();
+      await phoneNav.getByRole('link', { name: 'Letters', exact: true }).click();
+      await expect(page.getByRole('heading', { name: 'Newsletters', exact: true })).toBeVisible();
+      await phoneNav.getByRole('link', { name: 'Today', exact: true }).click();
+      await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
+      await phoneNav.getByRole('link', { name: 'Brews', exact: true }).click();
+      await expect(page.getByRole('heading', { name: 'Morning', exact: true })).toBeVisible();
+      for (const theme of ['light', 'dark']) {
+        await page.evaluate((theme) => {
+          document.documentElement.dataset.theme = theme;
+          document.documentElement.dataset.resolvedTheme = theme;
+        }, theme);
+        const audit = await new AxeBuilder({ page }).analyze();
+        assert.deepEqual(
+          audit.violations.filter((issue) => ['serious', 'critical'].includes(issue.impact)),
+          [],
+        );
+        assert.equal(
+          await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+          0,
+        );
+        await page.screenshot({
+          path: path.join(output, `${name}-phone-read-${theme}.png`),
+          fullPage: false,
+        });
+      }
+      report.checks.push(
+        'phone Read, all five tabs through real browser SQLite, modal focus, desktop preference preservation and project-scoped PWA metadata',
+      );
       if (name === 'chromium') {
         const cdp = await context.newCDPSession(page);
         await cdp.send('ServiceWorker.enable');
