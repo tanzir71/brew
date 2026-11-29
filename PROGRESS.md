@@ -125,7 +125,7 @@ Refinement review passed 2026-07-10: focused unit and Playwright coverage exerci
 
 ## v2
 
-### Current milestone: Final release audit
+### Current milestone: v2 COMPLETE (M18 remains deferred/optional)
 
 ### Checklist state
 
@@ -199,7 +199,7 @@ DOM checklist audit and evidence: [docs/agent-dom.md](docs/agent-dom.md). All ni
 - [x] Capabilities reflect `while-open`, `email-to-feed` and no email delivery. First run (`15:1773`) "Start here" lands in a working Brew in under 10 s with sample feeds.
 - [x] `.brew` export/import (zip: SQLite file + manifest) works across all targets.
 
-### M16 — Static (GitHub Pages)
+### M16 — Static (GitHub Pages) — DONE
 - [x] `brew publish` CLI renders issues to HTML/MD/JSON/Atom + `llms.txt` + a Pagefind index into `site/`. A GitHub Action template runs on a schedule and on demand.
 - [x] Published page matches `17:2`: read-only notice with last built time, archive strip, private sections excluded (**newsletters are never published**), footer endpoint list. Read state is stored per browser.
 
@@ -1683,12 +1683,12 @@ DOM checklist audit and evidence: [docs/agent-dom.md](docs/agent-dom.md). All ni
 - The final production browser workflow passes Chromium at 1949ms and Firefox at 5668ms, with the four direct Settings URLs, reloads, discovery links, matching twins, actual browser SQLite, private archive replacement/Undo, phone controls and original artwork. Website checks pass at both bases with 163 original asset callsites, responsive geometry, aligned CTAs, demo controls, desktop/phone accessibility and zero third-party requests or page errors. Restore only generated sample/fixture timestamps and equivalent output formatting.
 - The installed MIT 0.1.4 candidate is brew-cli-build-LFuU19/brew-reader-0.1.4.tgz, SHA-256 4620aa2211111a365a6d7a083ffbf4c2672552ceab04305ed7bf0350657b7772, with 212 payload files and all 23 migrations. It is unpublished; 0.1.3 remains latest and all four published tarballs are unchanged. Keep the final performance evidence review and publication open. Do not start an expiring npm approval during validation. Commit/push directly to main, exclude private evidence and the handoff, then verify the exact Pages deployment, hosted browser workflow and template CI.
 
-### Final completion audit — IN PROGRESS
+### Final completion audit — COMPLETE
 
 - [x] Close the four missing Settings paths and their private twins (M12).
 - [x] Resolve the additional strict 10000-row scrolling evidence: cache the Reader's date formatters, verify three fresh five-second runs at 60fps and native wheel input at 60fps, and retain all original failed reports. Cold loading and article opening pass the unchanged 1500ms/100ms limits; the compiled 200-feed Node poll remains below 60000ms.
 - [x] Close the Node/Docker packaging gap tracked in M7 with an actual container startup and persistent-data check.
-- [ ] Publish the final verified MIT 0.1.4 package with a fresh release approval, then verify registry bytes and latest. Keep earlier versions immutable. M18 stays optional and the owner waived native Mac client captures.
+- [x] Publish the final verified MIT 0.1.4 package with a fresh release approval, then verify registry bytes and latest. The registry's 2663144-byte tarball exactly matches the tested SHA-256 and SHA-512 integrity. Keep earlier versions immutable. M18 stays optional and the owner waived native Mac client captures.
 
 ### M2 / completion audit — Reader scrolling — COMPLETE (2026-11-29)
 
@@ -1702,7 +1702,13 @@ DOM checklist audit and evidence: [docs/agent-dom.md](docs/agent-dom.md). All ni
 ### M7 / completion audit — Production Node and Docker — COMPLETE (2026-11-29)
 
 - Add a multi-stage Node 24 container build with production dependencies, a non-root node user, a persistent /data volume and a real HTTP health check. Exclude local libraries, environment files, npm credentials and the private handoff from the build context. Extract the unchanged Node build commands into build:node and document localhost port mapping, private configuration and container replacement. BREW_HOST preserves the ordinary Node localhost default and permits Docker's internal forwarding address. No dependency or UI changes.
-- The actual image passes HTTP capabilities, native settings, zero external shell requests, non-root execution and graceful shutdown. Replace the container against the same named volume and confirm its saved Brew survives through npm start. Verify private files are absent and remove only this check's labeled containers, volume and image. Preserve the earlier successful check and the later engine-unavailable attempt; the final complete check passes with image sha256:fa29a2fee2e5b8f5b811ba5459591aee8c75d4b07d6d8f5affd5aff09a3690ee.
+- The actual image passes HTTP capabilities, native settings, zero third-party browser requests, non-root execution and graceful shutdown. Replace the container against the same named volume and confirm its saved Brew survives through npm start. Verify private files are absent and remove only this check's labeled containers, volume and image. Preserve the earlier successful check and the later engine-unavailable attempt; the final complete check passes with image sha256:fa29a2fee2e5b8f5b811ba5459591aee8c75d4b07d6d8f5affd5aff09a3690ee.
 - Correct an existing production startup gap: npm start now enables production SPA serving through a compiled bootstrap. An initial inline module approach incorrectly propagated --input-type to file workers; retain its failed startup log and replace it with start.ts. The corrected command serves the real Settings URL on Windows and in the replacement Linux container. The container's default command remains the direct Node entry point.
 - Root typecheck/lint and all production build stages pass. Preserve the interrupted run at the CLI stage and resume only CLI/browser builds; the final bootstrap also passes server compilation and scoped lint. All 316 native visual, phone and role/label cases pass. The full unit report records 1066 passes, two unchanged five-second timeouts and 45 cases pending behind a thirty-second Cloudflare startup hook; both complete affected files pass all 66 cases serially. Manifest accounting resolves all 1113 units in 115 files and all 316 native identities without missing, unexpected, skipped, retried or unresolved cases. Keep the initial failures and limits unchanged.
 - Restore only verified timestamp/import-hash churn in generated samples and demo bundles. Shared UI, original Figma assets and hosted landing bytes are unchanged, so retain their passing final browser, performance and Lighthouse evidence. The newly installed MIT 0.1.4 artifact at brew-cli-build-dEkvju/brew-reader-0.1.4.tgz exactly matches the prior tested SHA-256 0af315432188a91f0441820d368ce44976af3008112ce6f55701a6e86e07e52d, with 212 payload files and 23 migrations. It remains unpublished; finish the exact main deployment and final release approval before closing the goal. All four earlier public packages remain immutable.
+
+### Final release — npm 0.1.4 and v2 completion — COMPLETE (2026-11-29)
+
+- Push 33a6f8ab8b4c9993ea58cabca80f78e1ab21c6da directly to main without a PR. Its Pages deployment 46266302714 and static publishing workflow 46266303433 both pass. Eleven live landing/demo/browser files match their pushed git blobs. The repository About and homepage are current, and GitHub recognizes MIT.
+- After all validation is ready, request the owner's availability and immediately start a fresh release approval. The owner completes npm's security-key step; the waiting command exits successfully with brew-reader@0.1.4. Wait for registry propagation without repeating publication. Verify both the version endpoint and latest expose 0.1.4 with MIT. The downloaded 2663144-byte package matches tested SHA-256 0af315432188a91f0441820d368ce44976af3008112ce6f55701a6e86e07e52d and the registry's SHA-512 integrity. Earlier published versions remain unchanged.
+- Complete the requirement review against the handoff, source, retained native evidence and deployed artifacts. All required M7–M20 criteria and exit reviews are complete; restore the missing M16 DONE heading to reflect its already completed criteria. PHP Lite remains explicitly deferred/optional, and native NetNewsWire/Reeder captures remain explicitly waived. Cloudflare installation and mail configuration remain owner-specific setup, with the documented runtime limitations preserved. This final record changes documentation only and reuses the passing source gates above. Keep the private handoff and data out of git.
