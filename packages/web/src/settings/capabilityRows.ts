@@ -2,8 +2,8 @@ import type { Capabilities } from '@brew/core/types/capabilities';
 import type { BadgeTone } from '../components/Badge';
 import { providerNames } from './aiProviders';
 
-export type SetupTopic =
-  'newsletters' | 'delivery' | 'apps' | 'agents' | 'briefs' | 'data' | 'fetch' | 'outputs';
+export type { SetupTopic } from '@brew/core/settings-pages';
+import type { SetupTopic } from '@brew/core/settings-pages';
 export interface CapabilityRow {
   id: SetupTopic;
   title: string;

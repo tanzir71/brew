@@ -627,7 +627,7 @@ test('an agent changes browser settings through native links, reloads reading ch
     await generalLink.focus();
     await page.keyboard.press('Enter');
     const general = page.getByRole('dialog', { name: 'General settings', exact: true });
-    await expect(page).toHaveURL('/settings/runs#preferences-general');
+    await expect(page).toHaveURL('/settings/general');
     await general.getByLabel('Theme', { exact: true }).selectOption('dark');
     await general.getByLabel('Image privacy', { exact: true }).selectOption('direct');
     await general.getByLabel('Default landing page', { exact: true }).selectOption('reader');

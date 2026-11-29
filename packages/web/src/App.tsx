@@ -7,6 +7,7 @@ import { AgentMode } from './components/AgentMode';
 import { WebMcpProvider } from './webmcp/WebMcpProvider';
 import { ClientTransferRecovery } from './components/ClientTransferRecovery';
 import { PhoneNavigation } from './components/PhoneNavigation';
+import { settingsSection, settingsTitles } from '@brew/core/settings-pages';
 import { FeedManager } from './FeedManager';
 import { Component, type ReactNode, lazy, Suspense, useEffect, useRef, useState } from 'react';
 const Reader = lazy(() => import('./Reader').then((module) => ({ default: module.Reader })));
@@ -63,6 +64,7 @@ export function App() {
 }
 function AppContent() {
   useReaderSyncEvents();
+  const [pathname, setPathname] = useState(location.pathname);
   const [mode, setMode] = useState<'brew' | 'reader' | 'feeds' | 'rules'>(() => {
     if (/^\/rules(?:\/[1-9]\d*)?$/.test(location.pathname)) return 'rules';
     if (location.pathname === '/feeds') return 'feeds';
@@ -82,6 +84,7 @@ function AppContent() {
   );
   useEffect(() => {
     const restore = () => {
+      setPathname(location.pathname);
       const view = new URLSearchParams(location.search).get('view');
       if (isReaderLocation() || view === 'reader') setMode('reader');
       else if (/^\/rules(?:\/[1-9]\d*)?$/.test(location.pathname)) setMode('rules');
@@ -96,9 +99,10 @@ function AppContent() {
     window.addEventListener('popstate', restore);
     return () => window.removeEventListener('popstate', restore);
   }, []);
-  const isAgents = location.pathname === '/settings/agents';
-  const isApps = location.pathname === '/settings/apps';
-  const isRuns = location.pathname === '/settings/runs' || isAgents || isApps;
+  const settings = settingsSection(pathname);
+  const isAgents = settings === 'agents';
+  const isApps = settings === 'apps';
+  const isRuns = settings !== null;
   const isLetters = /^\/letters(?:\/|$)/.test(location.pathname);
   const globalSearch = useRef<HTMLInputElement>(null);
   useWebMcpSurface(
@@ -108,8 +112,8 @@ function AppContent() {
   );
   const preferences = useBrowserPreferences();
   useEffect(() => {
-    document.title = `${isLetters ? 'Newsletters' : isApps ? 'Apps & sync' : isAgents ? 'Agent access' : isRuns ? 'Where Brew runs' : mode === 'brew' ? 'The Brew' : mode === 'reader' ? 'Reader' : mode === 'rules' ? 'Rules' : 'Feeds'} · Brew`;
-  }, [mode, isRuns, isAgents, isApps, isLetters]);
+    document.title = `${isLetters ? 'Newsletters' : settings ? settingsTitles[settings] : mode === 'brew' ? 'The Brew' : mode === 'reader' ? 'Reader' : mode === 'rules' ? 'Rules' : 'Feeds'} · Brew`;
+  }, [mode, settings, isLetters]);
   if (isLetters)
     return (
       <Suspense

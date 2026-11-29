@@ -176,21 +176,57 @@ async function setup() {
   return { database, app, feed, sender, rule, config, get, requests: () => requests };
 }
 describe('saved-page Markdown/JSON twins', () => {
+  it('exports every documented settings section without inventing browser values or leaking credentials', async () => {
+    const f = await setup();
+    const before = f.database.sqlite.prepare('SELECT total_changes() AS n').get();
+    for (const [section, title] of [
+      ['general', 'General settings'],
+      ['reading', 'Reading settings'],
+      ['newsletters', 'Newsletters by email'],
+      ['data', 'Data & backup'],
+    ]) {
+      const response = await f.get(`/settings/${section}.json?agent=1`);
+      expect(response.statusCode, response.body).toBe(200);
+      const value = response.json();
+      expect(value).toMatchObject({
+        kind: 'settings',
+        title,
+        state: { section },
+        url: `https://pages.example.test/settings/${section}?agent=1`,
+      });
+      expect(response.headers['cache-control']).toBe('private, no-store');
+      expect(response.headers['x-robots-tag']).toContain('noindex');
+      expect(response.headers.link).toContain(`/settings/${section}.md?agent=1`);
+      const markdown = await f.get(`/settings/${section}.md?agent=1`);
+      expect(markdown.statusCode).toBe(200);
+      expect(markdown.headers['content-type']).toContain('text/markdown');
+      expect(markdown.body).toContain(title);
+      for (const secret of [
+        'private-feed-token',
+        'private-webhook-token',
+        'private-extra-token',
+        'private-log-error-token',
+      ])
+        expect(response.body + markdown.body).not.toContain(secret);
+      if (section === 'general' || section === 'reading')
+        expect(value.sections[0].data).toEqual({ scope: 'this browser', valuesIncluded: false });
+    }
+    expect(f.database.sqlite.prepare('SELECT total_changes() AS n').get()).toEqual(before);
+    expect(f.requests()).toBe(0);
+  });
   it('preserves the selected Brew in rule twins while omitting unrelated imported fields', async () => {
     const f = await setup();
-    f.database.sqlite
-      .prepare('UPDATE rules SET actions_json=? WHERE id=?')
-      .run(
-        JSON.stringify([
-          {
-            type: 'feature_in_brew',
-            brewConfigId: f.config.id,
-            providerKey: 'private-extra-token',
-          },
-          { type: 'feature_in_brew' },
-        ]),
-        f.rule.id,
-      );
+    f.database.sqlite.prepare('UPDATE rules SET actions_json=? WHERE id=?').run(
+      JSON.stringify([
+        {
+          type: 'feature_in_brew',
+          brewConfigId: f.config.id,
+          providerKey: 'private-extra-token',
+        },
+        { type: 'feature_in_brew' },
+      ]),
+      f.rule.id,
+    );
     for (const path of ['/rules', `/rules/${f.rule.id}`]) {
       const response = await f.get(path + '.json');
       expect(response.statusCode).toBe(200);

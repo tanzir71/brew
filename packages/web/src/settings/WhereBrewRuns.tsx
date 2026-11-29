@@ -16,6 +16,13 @@ import {
 import { SetupDialog } from './SetupDialog';
 import { BrowserPreferencesDialog } from './BrowserPreferences';
 import { ArchiveTransfer } from './ArchiveTransfer';
+import { settingsSection, settingsHref, settingsTitles } from '@brew/core/settings-pages';
+import { agentPageHref } from '../agentLocation';
+import {
+  dismissSettings,
+  subscribeSettingsLocation,
+  settingsLocationSnapshot,
+} from './settingsNavigation';
 
 const topics: SetupTopic[] = [
   'newsletters',
@@ -27,36 +34,44 @@ const topics: SetupTopic[] = [
   'fetch',
   'outputs',
 ];
-const subscribeHash = (notify: () => void) => {
-  window.addEventListener('hashchange', notify);
-  return () => window.removeEventListener('hashchange', notify);
-};
-
 export function WhereBrewRuns() {
   const query = useCapabilities();
   const capabilities = query.data;
-  const hash = useSyncExternalStore(subscribeHash, () => location.hash);
+  const current = new URL(
+    useSyncExternalStore(subscribeSettingsLocation, settingsLocationSnapshot),
+    location.origin,
+  );
+  const section = settingsSection(current.pathname) ?? 'runs';
+  const hash = section === 'runs' ? current.hash : '';
   const topic =
-    hash === '#setup-ai'
-      ? 'briefs'
-      : hash.startsWith('#setup-')
-        ? topics.find((item) => item === hash.slice(7))
-        : undefined;
+    section === 'newsletters' || section === 'data'
+      ? section
+      : hash === '#setup-ai'
+        ? 'briefs'
+        : hash.startsWith('#setup-')
+          ? topics.find((item) => item === hash.slice(7))
+          : undefined;
   const preferenceTopic =
-    hash === '#preferences-general'
-      ? 'general'
-      : hash === '#preferences-reading'
-        ? 'reading'
-        : undefined;
+    section === 'general' || section === 'reading'
+      ? section
+      : hash === '#preferences-general'
+        ? 'general'
+        : hash === '#preferences-reading'
+          ? 'reading'
+          : undefined;
   const [result, setResult] = useState('');
-  const closePreferences = () => {
-    history.replaceState(null, '', location.pathname + location.search);
-    window.dispatchEvent(new Event('hashchange'));
-  };
+  const closePreferences = dismissSettings;
   const name = capabilities ? runtimeNames[capabilities.mode] : undefined;
+  const alternateSection =
+    preferenceTopic ?? (topic === 'newsletters' || topic === 'data' ? topic : section);
   usePageAlternates(
-    `/settings/runs${topic ? `?setup=${topic}` : ''}`,
-    'Current instance capabilities',
+    agentPageHref(
+      settingsHref(alternateSection) +
+        (alternateSection === 'runs' && topic ? `?setup=${topic}` : ''),
+    ),
+    alternateSection === 'runs'
+      ? 'Current instance capabilities'
+      : settingsTitles[alternateSection],
   );
   const rows = capabilityRows(capabilities, query.isError);
   const [now, setNow] = useState(Date.now);
@@ -71,7 +86,7 @@ export function WhereBrewRuns() {
     <div className="runs-app">
       <AppSidebar />
       <div className="runs-panel">
-        <SettingsNav preferenceTopic={preferenceTopic} />
+        <SettingsNav current={section} preferenceTopic={preferenceTopic} />
         <main className="runs-content" id="main-content" aria-label="Instance settings">
           <header className="runs-intro">
             <h1 tabIndex={-1}>Where Brew runs</h1>

@@ -233,6 +233,15 @@ it('serves canonical private REST/twins/HEAD and real capabilities, while unknow
   expect(await head.text()).toBe('');
   expect(head.headers.get('cache-control')).toBe('private, no-store');
   expect(head.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
+  for (const section of ['general', 'reading', 'newsletters', 'data']) {
+    const response = await request(`/settings/${section}.json?agent=1`);
+    expect(response.status, section).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('private, no-store');
+    expect(await response.json()).toMatchObject({
+      state: { section },
+      url: `${base}/settings/${section}?agent=1`,
+    });
+  }
   const missing = await request('/api/unknown');
   expect(missing.status).toBe(404);
   expect(await missing.text()).not.toContain('Private Brew shell');

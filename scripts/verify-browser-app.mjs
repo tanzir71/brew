@@ -205,7 +205,10 @@ try {
       assert.deepEqual(featureDefinition.actions, featureDraft.actions);
       const featureTwin = await api(page, `/rules/${featureRuleId}.json`);
       assert.equal(featureTwin.status, 200);
-      assert.deepEqual(featureTwin.value.sections[0].items[0].details.actions, featureDraft.actions);
+      assert.deepEqual(
+        featureTwin.value.sections[0].items[0].details.actions,
+        featureDraft.actions,
+      );
       const featureComposition = (
         await api(page, `/api/brew-configs/${featureConfig.id}/composition`)
       ).value;
@@ -398,6 +401,61 @@ try {
       assert.equal((await api(page, '/api/capabilities')).value.fetchConfigured, false);
       report.checks.push('accessible relay setup, redaction, saved-token retention and disconnect');
       await page.getByRole('button', { name: 'Close setup guide', exact: true }).click();
+      const agentPreference = await page.evaluate(() => localStorage.getItem('brew:agent-mode'));
+      const settingsGuide = await page.evaluate(async () => (await fetch('/llms.txt')).text());
+      for (const [section, title] of [
+        ['general', 'General settings'],
+        ['reading', 'Reading settings'],
+        ['newsletters', 'Newsletters by email'],
+        ['data', 'Data & backup'],
+      ]) {
+        assert(settingsGuide.includes('/settings/' + section + '.md'));
+        assert(settingsGuide.includes('/settings/' + section + '.json'));
+        await page.goto(origin + prefix + '#/settings/' + section + '?agent=1');
+        await page.reload();
+        const dialog = page.getByRole('dialog', { name: title, exact: true });
+        await expect(dialog).toBeVisible();
+        await expect(page).toHaveTitle(title + ' · Brew');
+        const href = await page
+          .locator('head link[rel="alternate"][type="application/json"]')
+          .getAttribute('href');
+        assert.equal(
+          new URL(href, page.url()).pathname,
+          prefix + '__local/settings/' + section + '.json',
+        );
+        assert.equal(new URL(href, page.url()).search, '?agent=1');
+        const twin = await api(page, href);
+        assert.equal(twin.status, 200);
+        assert.deepEqual(twin.value.state, { section });
+        if (section === 'general' || section === 'reading')
+          assert.deepEqual(twin.value.sections[0].data, {
+            scope: 'this browser',
+            valuesIncluded: false,
+          });
+        if (section === 'reading')
+          await expect(
+            dialog.getByRole('checkbox', { name: 'Read on scroll', exact: true }),
+          ).toBeDisabled();
+        if (section === 'data') {
+          assert.deepEqual(twin.value.sections[1].data, { export: true, import: true });
+          await dialog
+            .getByRole('link', { name: 'Open library transfer controls', exact: true })
+            .click();
+          await expect(page).toHaveURL(
+            origin + prefix + '#/settings/runs?agent=1#library-transfer',
+          );
+          await expect(
+            page.getByRole('button', { name: 'Export .brew file', exact: true }),
+          ).toBeVisible();
+        }
+      }
+      assert.equal(
+        await page.evaluate(() => localStorage.getItem('brew:agent-mode')),
+        agentPreference,
+      );
+      report.checks.push(
+        'four reloadable Settings URLs, real dialogs, matching private twins and temporary agent mode',
+      );
       const privacyFeed = (await api(page, '/api/feeds')).value[0];
       await page.goto(origin + prefix + '#/feeds');
       await page

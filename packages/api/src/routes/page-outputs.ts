@@ -19,11 +19,19 @@ import {
   rulePageLocation,
   rulePageHref,
 } from '../../../core/src/app-pages.js';
+import { agentPageHref } from '../../../core/src/agent-page-href.js';
 import {
   pageDocument,
   renderPageMarkdown,
   type PageSection,
 } from '../../../core/src/page-document.js';
+import {
+  browserSettingsFields,
+  settingsSection,
+  settingsHref,
+  settingsTitles,
+  setupGuide,
+} from '../../../core/src/settings-pages.js';
 import { textTwinHref } from '../../../core/src/reader-pages.js';
 import { json } from '../http.js';
 import { readerAppClients } from '../../../core/src/reader-apps.js';
@@ -352,6 +360,104 @@ async function document(services: PageServices, url: URL, caps: Capabilities) {
       ],
     );
   }
+  const settings = settingsSection(path);
+  const settingsPath = settings
+    ? settingsHref(settings) + (params.get('agent') === '1' ? '?agent=1' : '')
+    : '';
+  if (settings === 'general' || settings === 'reading') {
+    return make(
+      'settings',
+      settingsTitles[settings],
+      settingsPath,
+      { section: settings },
+      [
+        {
+          title: 'Browser preferences',
+          text: 'Changes save immediately in this browser. This view describes the controls; current browser values are not server state.',
+          data: { scope: 'this browser', valuesIncluded: false },
+        },
+        {
+          title: settingsTitles[settings],
+          items: browserSettingsFields[settings].map((field) => ({
+            title: field.title,
+            details: { choices: [...field.choices] },
+          })),
+        },
+        ...(settings === 'reading'
+          ? [
+              {
+                title: 'Agent-friendly mode',
+                text: 'Read on scroll stays off while agent-friendly mode is active. The saved reading preference is retained.',
+              },
+            ]
+          : []),
+      ],
+      'available browser controls',
+    );
+  }
+  if (settings === 'newsletters' || settings === 'data') {
+    const guide = setupGuide(settings, caps);
+    const sections: PageSection[] = [
+      {
+        title: guide.title,
+        text: guide.description,
+        items: guide.steps.map((step) => ({ title: step })),
+      },
+    ];
+    if (settings === 'newsletters')
+      sections.push({
+        title: 'Mail connection',
+        data: { inboundMail: caps.inboundMail, privateEmailToFeed: Boolean(caps.feedPrivacy) },
+        items: [
+          { title: 'Open Newsletters', url: agentPageHref('/letters', url) },
+          ...(caps.feedPrivacy
+            ? [
+                {
+                  title: 'Add a private newsletter feed',
+                  url: agentPageHref('/feeds?privateNewsletter=1', url),
+                },
+              ]
+            : []),
+        ],
+      });
+    else
+      sections.push({
+        title: 'Library transfer',
+        data: {
+          export: Boolean(caps.libraryTransfer?.export),
+          import: Boolean(caps.libraryTransfer?.import),
+        },
+        items: [
+          ...(caps.readState === 'server'
+            ? [{ title: 'Export OPML', url: '/api/opml/export' }]
+            : []),
+          ...(caps.libraryTransfer?.import
+            ? [
+                {
+                  title: 'Open library transfer controls',
+                  url: agentPageHref('/settings/runs#library-transfer', url),
+                },
+              ]
+            : []),
+          ...(caps.publicCopy
+            ? [
+                {
+                  title: 'Static publishing guide',
+                  url: 'https://github.com/tanzir71/brew/blob/main/docs/static-publishing.md',
+                },
+              ]
+            : []),
+        ],
+      });
+    return make(
+      'settings',
+      settingsTitles[settings],
+      settingsPath,
+      { section: settings },
+      sections,
+      'current instance setup',
+    );
+  }
   if (path === '/settings/apps') {
     const access = services.readerSync?.access;
     const status = access ? await access.status() : { enabled: false, username: null };
@@ -577,6 +683,10 @@ export function registerPageOutputRoutes(app: Hono, services: PageServices) {
     '/settings/runs',
     '/settings/agents',
     '/settings/apps',
+    '/settings/general',
+    '/settings/reading',
+    '/settings/newsletters',
+    '/settings/data',
     '/b/:id/compose',
     '/b/:id/read',
   ];

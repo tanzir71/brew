@@ -1,57 +1,61 @@
 import { runAssets } from '../components/figmaAssets';
 import { agentPageHref } from '../agentLocation';
+import type { MouseEvent } from 'react';
+import { settingsHref, type SettingsSection } from '@brew/core/settings-pages';
+import { navigateSettings } from './settingsNavigation';
 export function SettingsNav({
   current = 'runs',
   preferenceTopic,
 }: {
-  current?: 'runs' | 'agents' | 'apps';
+  current?: SettingsSection;
   preferenceTopic?: 'general' | 'reading';
 }) {
-  const runsHref = (hash = '') =>
-    agentPageHref(current === 'runs' && hash ? hash : `/settings/runs${hash}`);
+  const link = (section: SettingsSection) => ({
+    href: agentPageHref(settingsHref(section)),
+    onClick(event: MouseEvent<HTMLAnchorElement>) {
+      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)
+        return;
+      event.preventDefault();
+      navigateSettings(settingsHref(section));
+    },
+  });
   return (
     <nav aria-label="Settings" className="runs-settings-nav">
       <h2>Settings</h2>
       <a
-        href={runsHref('#preferences-general')}
-        aria-current={preferenceTopic === 'general' ? 'page' : undefined}
+        {...link('general')}
+        aria-current={current === 'general' || preferenceTopic === 'general' ? 'page' : undefined}
       >
         <img src={runAssets.general} alt="" />
         General
       </a>
       <a
-        href={runsHref('#preferences-reading')}
-        aria-current={preferenceTopic === 'reading' ? 'page' : undefined}
+        {...link('reading')}
+        aria-current={current === 'reading' || preferenceTopic === 'reading' ? 'page' : undefined}
       >
         <img src={runAssets.reading} alt="" />
         Reading
       </a>
       <a
-        href={runsHref()}
+        {...link('runs')}
         aria-current={!preferenceTopic && current === 'runs' ? 'page' : undefined}
       >
         <img src={current === 'agents' ? '/figma/agents/342e1.svg' : runAssets.runs} alt="" />
         Where Brew runs
       </a>
-      <a href={runsHref('#setup-newsletters')}>
+      <a {...link('newsletters')} aria-current={current === 'newsletters' ? 'page' : undefined}>
         <img src={runAssets.inbox} alt="" />
         Newsletters
       </a>
-      <a
-        href={agentPageHref('/settings/agents')}
-        aria-current={current === 'agents' ? 'page' : undefined}
-      >
+      <a {...link('agents')} aria-current={current === 'agents' ? 'page' : undefined}>
         <img src={current === 'agents' ? '/figma/agents/1d102.svg' : runAssets.agent} alt="" />
         Agent access
       </a>
-      <a
-        href={agentPageHref('/settings/apps')}
-        aria-current={current === 'apps' ? 'page' : undefined}
-      >
+      <a {...link('apps')} aria-current={current === 'apps' ? 'page' : undefined}>
         <img src={runAssets.apps} alt="" />
         Apps &amp; sync
       </a>
-      <a href={runsHref('#setup-data')}>
+      <a {...link('data')} aria-current={current === 'data' ? 'page' : undefined}>
         <img src={runAssets.backup} alt="" />
         Data &amp; backup
       </a>

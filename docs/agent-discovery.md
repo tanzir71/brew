@@ -20,6 +20,9 @@ The document includes:
   bulk revisions, stable request identities, dry-run defaults and Undo limits.
 - Capabilities/OpenAPI, capability-gated saved-view links, article/issue/Compose
   route patterns, ID discovery and paginated list guidance.
+- All seven Settings paths. General and Reading describe browser controls without
+  claiming server-side preference values; Newsletters and Data use the current
+  instance's setup capabilities. Each path has Markdown and JSON twins.
 - Names/descriptions directly from the shared MCP/WebMCP catalog. No independent
   list of tool names needs maintenance.
 - Separate Reader app authentication and Google Reader/Fever links when app

@@ -248,7 +248,7 @@ test('settings navigation preserves a temporary agent-mode opt-in', async ({ pag
       .getByRole('navigation', { name: 'Settings', exact: true })
       .getByRole('link', { name: 'General', exact: true })
       .click();
-    await expect(page).toHaveURL('/settings/runs?agent=1#preferences-general');
+    await expect(page).toHaveURL('/settings/general?agent=1');
     await page
       .getByRole('dialog', { name: 'General settings', exact: true })
       .getByRole('button', { name: 'Done', exact: true })

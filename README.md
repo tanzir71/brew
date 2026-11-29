@@ -80,7 +80,11 @@ support private `.brew` export, reviewed import and durable Undo there; see the
 format-two archives. The data guide also offers OPML and the Node backup command.
 
 Settings → **General** and **Reading** open native dialogs at
-`/settings/runs#preferences-general` and `#preferences-reading`. Changes save in
+`/settings/general` and `/settings/reading`. The old preference hashes on
+`/settings/runs` remain readable. `/settings/newsletters` and `/settings/data`
+open the existing setup guides directly. Each Settings path has Markdown and JSON
+twins; browser preference twins describe the controls without exporting local
+values. Changes save in
 this browser immediately: theme, image privacy, default landing page, article
 opening mode, read on scroll and typography. Brew options and Reader controls
 share those values, including across open tabs. Failed storage writes keep the

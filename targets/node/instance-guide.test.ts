@@ -46,6 +46,11 @@ it('serves GET/HEAD with current metadata and shared tool names without reading 
   expect(result.body).toContain('read-only by default');
   expect(result.body).toContain('same target and revision');
   expect(result.body).toContain('undo_id');
+  for (const section of ['general', 'reading', 'newsletters', 'data']) {
+    expect(result.body).toContain(`/settings/${section}.md`);
+    expect(result.body).toContain(`/settings/${section}.json`);
+  }
+  expect(result.body).toContain('Current browser preferences are not server state.');
   const names = [...result.body.matchAll(/^- \[([a-z_]+)\]\(/gm)].map((match) => match[1]);
   expect(names).toEqual(brewToolCatalog(services).map((tool) => tool.name));
   for (const secret of [

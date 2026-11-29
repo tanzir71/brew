@@ -1,4 +1,7 @@
 import fs from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import type { Page } from '@playwright/test';
 import type { ClockPort } from '../../packages/core/src/ports';
 import { openDatabase } from '../../targets/node/src/db/database';
@@ -10,6 +13,7 @@ import { BrewService } from '../../targets/node/src/services/brew-service';
 import { defaultNewsletterSettings } from '../../packages/core/src/types/newsletters';
 import { defaultDelivery } from '../../packages/core/src/composition-model';
 import { articles, feeds, folders } from '../../targets/node/src/db/schema';
+import { isAppPageOutputPath } from '../../packages/core/src/app-pages';
 
 export const newsletterNow = new Date('2026-11-25T08:00:00Z');
 export const newsletterTitle = 'Forms should declare their tools';
@@ -23,11 +27,15 @@ export async function newslettersFixture(
     clock?: ClockPort;
     fetcher?: typeof fetch;
     ai?: AIEnvironment;
+    transfer?: boolean;
   } = {},
 ) {
   process.env.NODE_ENV = 'test';
   const clock = options.clock ?? { now: () => new Date(newsletterNow), monotonic: () => 0 };
-  const database = openDatabase(':memory:');
+  const directory = options.transfer
+    ? await mkdtemp(path.join(tmpdir(), 'brew-settings-ui-'))
+    : null;
+  const database = openDatabase(directory ? path.join(directory, 'library.db') : ':memory:');
   const bytes = fs.readFileSync(
     new URL('../../packages/web/public/figma/newsletters/letter.png', import.meta.url),
   );
@@ -184,44 +192,49 @@ export async function newslettersFixture(
   );
   await page.clock.setFixedTime(clock.now());
   const failures = new Map<string, number>();
-  await page.context().route('**/api/**', async (route) => {
-    const request = route.request();
-    const url = new URL(request.url());
-    if (url.pathname === '/api/events') {
-      await route.fulfill({
-        contentType: 'text/event-stream',
-        body: 'event: heartbeat\ndata: {}\n\n',
+  await page.context().route(
+    (url) => url.pathname.startsWith('/api/') || isAppPageOutputPath(url.pathname),
+    async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (url.pathname === '/api/events') {
+        await route.fulfill({
+          contentType: 'text/event-stream',
+          body: 'event: heartbeat\ndata: {}\n\n',
+        });
+        return;
+      }
+      const key = `${request.method()} ${url.pathname}`;
+      if ((failures.get(key) ?? 0) > 0) {
+        failures.set(key, failures.get(key)! - 1);
+        await route.fulfill({
+          status: 503,
+          json: { error: 'Temporary fixture failure. Try again.' },
+        });
+        return;
+      }
+      const payload = request.postData() ?? undefined;
+      const response = await app.inject({
+        method: request.method() as 'GET' | 'PATCH' | 'POST' | 'PUT' | 'DELETE',
+        url: url.pathname + url.search,
+        payload,
+        headers: payload
+          ? { 'content-type': request.headers()['content-type'] ?? 'application/json' }
+          : {},
       });
-      return;
-    }
-    const key = `${request.method()} ${url.pathname}`;
-    if ((failures.get(key) ?? 0) > 0) {
-      failures.set(key, failures.get(key)! - 1);
       await route.fulfill({
-        status: 503,
-        json: { error: 'Temporary fixture failure. Try again.' },
+        status: response.statusCode,
+        body: response.rawPayload,
+        headers: Object.fromEntries(
+          Object.entries(response.headers)
+            .filter(
+              ([name]) => !['content-length', 'transfer-encoding', 'connection'].includes(name),
+            )
+            .map(([key, value]) => [key, String(value)]),
+        ),
       });
-      return;
-    }
-    const payload = request.postData() ?? undefined;
-    const response = await app.inject({
-      method: request.method() as 'GET' | 'PATCH' | 'POST' | 'PUT' | 'DELETE',
-      url: url.pathname + url.search,
-      payload,
-      headers: payload
-        ? { 'content-type': request.headers()['content-type'] ?? 'application/json' }
-        : {},
-    });
-    await route.fulfill({
-      status: response.statusCode,
-      body: response.rawPayload,
-      headers: Object.fromEntries(
-        Object.entries(response.headers)
-          .filter(([name]) => !['content-length', 'transfer-encoding', 'connection'].includes(name))
-          .map(([key, value]) => [key, String(value)]),
-      ),
-    });
-  });
+    },
+  );
   return {
     database,
     app,
@@ -231,7 +244,18 @@ export async function newslettersFixture(
     weekend,
     senders,
     brews,
-    close: () => app.close(),
+    close: async () => {
+      await app.close();
+      if (directory) {
+        const absolute = path.resolve(directory);
+        if (
+          path.dirname(absolute) !== path.resolve(tmpdir()) ||
+          !path.basename(absolute).startsWith('brew-settings-ui-')
+        )
+          throw new Error('Unexpected settings fixture directory.');
+        await rm(absolute, { recursive: true });
+      }
+    },
     failNext: (method: string, path: string, count = 1) => failures.set(`${method} ${path}`, count),
   };
 }

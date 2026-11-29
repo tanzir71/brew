@@ -1,7 +1,7 @@
 # Agent DOM implementation
 
-The M12 agent layer is implemented across current screens. The completion audit
-still has four documented Settings URL aliases open; see the current M12 item in
+The M12 agent layer is implemented across current screens, including the seven
+documented Settings paths. See the current audit in
 [PROGRESS.md](../PROGRESS.md). The nine-item DOM checklist and agent-friendly-mode criteria
 are implemented and audited across current screens. Browser coverage includes
 26 role/label-only journeys and ten DOM audit cases. OpenAPI 3.1 is implemented
@@ -263,17 +263,17 @@ This is the acceptance audit for the currently implemented screens. New screens
 must keep these contracts; later M12 API, token and setup criteria remain separate.
 The full gate result is recorded in PROGRESS.md.
 
-| Requirement | Current implementation | Authoritative verification |
-| --- | --- | --- |
-| Landmarks | Library navigation and one main in Brew, Compose, Reader/search, Newsletters, Rules, Feeds and settings. Article/letter reading panes use article landmarks. Read editions have In this Brew. Saved rules and Rule preview have distinct sidebar names. | `dom-audit.spec.ts` checks eleven real screen/filter states, including landmarks and axe. `article-focus.spec.ts`, `runs.spec.ts` and the role/label journeys cover reading panes, settings and native dialogs. |
-| Native controls | Navigation uses real hrefs; actions use native buttons/inputs. Icon controls have names, switches have checked state, and draft controls retain explicit labels. Section and article headings follow their actual page/group hierarchy. | The cross-screen DOM audit checks button tags/names, icon labels, hrefs and switch state. `components.spec.ts`, `keyboard.spec.ts`, `compose-keyboard.spec.ts` and all agent journeys exercise their native behavior. |
-| Stable hooks | Article/letter/section/rule identities, action hooks and visible read/star/highlight state remain available. Feed/folder and execution rows extend the vocabulary with their actual identities. Rule draft and settings actions expose stable hooks too. | `agent.spec.ts` asserts content identity/state alongside real SQLite results. `dom-audit.spec.ts` checks identities across screens and exact execution rows; `control-targets.spec.ts` verifies named controls and actual edge activation. |
-| Accessible alternatives | Row actions are visible directly or on focus/selection and are available in native More surfaces. Section drag handles retain Move up/down buttons and Alt+Arrow alternatives. Dialog focus stays contained and returns to a usable trigger/result. | `article-focus.spec.ts`, `audit-actions.spec.ts`, `sender-actions.spec.ts`, `rules-actions.spec.ts`, `compose.spec.ts` and `compose-keyboard.spec.ts` cover the alternatives, nested dialogs, Escape and focus. |
-| Polite results | Mutation feedback waits for acknowledgement and uses polite result regions. Failed reads/writes have explicit retry. Undo restores a still-visible button after failure and a visible opener/result after its button is removed; later user focus/navigation takes precedence. | `dom-audit.spec.ts` covers lost Undo acknowledgement/retry and delayed Rules/Feed focus. Existing bulk, sender, OPML, storage, tag and recovery suites cover their active surfaces. |
-| Totals and pagination | Reader/search, newsletters and feed-library/audit views announce exact ranges. Agent mode renders complete numbered DOM pages instead of virtual lists. Rules announce saved totals and Last loaded on refresh failure. All retained execution history has exact totals and 50-row pages; dry-run previews announce their full match total with a 50-item sample. | `agent-mode.spec.ts`, `reader-recovery.spec.ts`, `agent.spec.ts` and `dom-audit.spec.ts`; backend execution/twin tests cover 126 rows, ties, final/empty pages and read-only requests. |
-| Confirmation and undo | Destructive/bulk paths confirm: rule apply/delete, feed/folder delete, read batches, OPML import, risky sender settings, saved-search deletion and Compose section removal. Cancel writes nothing. Server or browser-local Undo restores actual state with conflict/expiry protection; external effects are disclosed. | Node `actions.test.ts`, `read-actions.test.ts` and `sender-actions.test.ts`; role/label journeys plus `bulk-read.spec.ts`, `opml-actions.spec.ts`, `saved-searches.spec.ts`, `sender-actions.spec.ts` and `compose.spec.ts`. |
-| Text twins | Current data views expose private Markdown/JSON twins and alternate links. Selected items, filters and execution pages agree with the UI; explicit reading panes take precedence. Draft editors clearly export saved state and projections omit credentials/private action errors. | Node `page-outputs.test.ts` and `reader-pages.test.ts`; `page-discovery.spec.ts`, `agent.spec.ts` and compiled smoke cover real links, responses, headers and page totals. |
-| Visible state and targets | Every current action has pending/success/error or visibly changed native state. Native modals remain visible and contain focus. Application controls have targets of at least 24px, retaining existing Figma artwork and fonts. | `control-targets.spec.ts` measures fourteen core view/dialog states and tests actual pointer edges. Existing light/dark component, Compose, Schedule, Read and newsletter goldens plus browser axe/focus/failure suites remain required. |
+| Requirement               | Current implementation                                                                                                                                                                                                                                                                                                                                            | Authoritative verification                                                                                                                                                                                                                 |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Landmarks                 | Library navigation and one main in Brew, Compose, Reader/search, Newsletters, Rules, Feeds and settings. Article/letter reading panes use article landmarks. Read editions have In this Brew. Saved rules and Rule preview have distinct sidebar names.                                                                                                           | `dom-audit.spec.ts` checks eleven real screen/filter states, including landmarks and axe. `article-focus.spec.ts`, `runs.spec.ts` and the role/label journeys cover reading panes, settings and native dialogs.                            |
+| Native controls           | Navigation uses real hrefs; actions use native buttons/inputs. Icon controls have names, switches have checked state, and draft controls retain explicit labels. Section and article headings follow their actual page/group hierarchy.                                                                                                                           | The cross-screen DOM audit checks button tags/names, icon labels, hrefs and switch state. `components.spec.ts`, `keyboard.spec.ts`, `compose-keyboard.spec.ts` and all agent journeys exercise their native behavior.                      |
+| Stable hooks              | Article/letter/section/rule identities, action hooks and visible read/star/highlight state remain available. Feed/folder and execution rows extend the vocabulary with their actual identities. Rule draft and settings actions expose stable hooks too.                                                                                                          | `agent.spec.ts` asserts content identity/state alongside real SQLite results. `dom-audit.spec.ts` checks identities across screens and exact execution rows; `control-targets.spec.ts` verifies named controls and actual edge activation. |
+| Accessible alternatives   | Row actions are visible directly or on focus/selection and are available in native More surfaces. Section drag handles retain Move up/down buttons and Alt+Arrow alternatives. Dialog focus stays contained and returns to a usable trigger/result.                                                                                                               | `article-focus.spec.ts`, `audit-actions.spec.ts`, `sender-actions.spec.ts`, `rules-actions.spec.ts`, `compose.spec.ts` and `compose-keyboard.spec.ts` cover the alternatives, nested dialogs, Escape and focus.                            |
+| Polite results            | Mutation feedback waits for acknowledgement and uses polite result regions. Failed reads/writes have explicit retry. Undo restores a still-visible button after failure and a visible opener/result after its button is removed; later user focus/navigation takes precedence.                                                                                    | `dom-audit.spec.ts` covers lost Undo acknowledgement/retry and delayed Rules/Feed focus. Existing bulk, sender, OPML, storage, tag and recovery suites cover their active surfaces.                                                        |
+| Totals and pagination     | Reader/search, newsletters and feed-library/audit views announce exact ranges. Agent mode renders complete numbered DOM pages instead of virtual lists. Rules announce saved totals and Last loaded on refresh failure. All retained execution history has exact totals and 50-row pages; dry-run previews announce their full match total with a 50-item sample. | `agent-mode.spec.ts`, `reader-recovery.spec.ts`, `agent.spec.ts` and `dom-audit.spec.ts`; backend execution/twin tests cover 126 rows, ties, final/empty pages and read-only requests.                                                     |
+| Confirmation and undo     | Destructive/bulk paths confirm: rule apply/delete, feed/folder delete, read batches, OPML import, risky sender settings, saved-search deletion and Compose section removal. Cancel writes nothing. Server or browser-local Undo restores actual state with conflict/expiry protection; external effects are disclosed.                                            | Node `actions.test.ts`, `read-actions.test.ts` and `sender-actions.test.ts`; role/label journeys plus `bulk-read.spec.ts`, `opml-actions.spec.ts`, `saved-searches.spec.ts`, `sender-actions.spec.ts` and `compose.spec.ts`.               |
+| Text twins                | Current data views expose private Markdown/JSON twins and alternate links. Selected items, filters and execution pages agree with the UI; explicit reading panes take precedence. Draft editors clearly export saved state and projections omit credentials/private action errors.                                                                                | Node `page-outputs.test.ts` and `reader-pages.test.ts`; `page-discovery.spec.ts`, `agent.spec.ts` and compiled smoke cover real links, responses, headers and page totals.                                                                 |
+| Visible state and targets | Every current action has pending/success/error or visibly changed native state. Native modals remain visible and contain focus. Application controls have targets of at least 24px, retaining existing Figma artwork and fonts.                                                                                                                                   | `control-targets.spec.ts` measures fourteen core view/dialog states and tests actual pointer edges. Existing light/dark component, Compose, Schedule, Read and newsletter goldens plus browser axe/focus/failure suites remain required.   |
 
 ## Browser saved-search bookmarks
 
@@ -397,8 +397,10 @@ compatible; no new database migration or dependency is needed.
 
 ## Browser preferences and data guides
 
-Settings links open General and Reading at `#preferences-general` and
-`#preferences-reading` on `/settings/runs`. Reload and history restore the dialog;
+Settings links open General and Reading at `/settings/general` and
+`/settings/reading`. Newsletters and Data use `/settings/newsletters` and
+`/settings/data`. The old preference/setup hashes on `/settings/runs` remain
+readable. Reload and history restore the dialog;
 Done/Escape restores a visible opener, or the heading on a fresh deep link. Shared
 Select labels reference a dedicated text span, so exact label lookup excludes
 option text without changing the Figma layout. Setup guides use the same focus
@@ -521,17 +523,19 @@ this does not complete M12 or enable agent-mode behavior.
 
 ## Saved-page twins
 
-| Page | Text path before `.md`/`.json` | State |
-| --- | --- | --- |
-| Empty library | `/index` | Saved Brew names/identities, without generating an issue. |
-| Reader welcome | `/reader` | Welcome content and Reader navigation. |
-| Brew without an edition | `/b/:id/read` | Saved configuration; frozen editions keep their existing immutable twins. |
-| Compose | `/b/:id/compose` | `section` and `sheet`; saved schedule, delivery enablement and section definitions. |
-| Rules | `/rules`, `/rules/:id` | Selected saved definition; `tab=preview|log`. Preview evaluates matches without running actions. |
-| Feed library/audit | `/feeds` | `section=feeds|health|hidden`; hidden views also retain `page`. |
-| Newsletters list | `/letters`, `/letters/:senderId` | `view`, `page`, sender `sort`; exact filtered ranges and view unread count. Legacy `?sender=` filters remain readable. |
-| Instance settings | `/settings/runs` | Current capabilities; `setup=...` mirrors the setup hash dialog. |
-| Reader app settings | `/settings/apps` | Saved access status, app username, protocol URLs and per-client notes. Generated passwords and dialog drafts are never exported. |
+| Page                    | Text path before `.md`/`.json`            | State                                                                                                                            |
+| ----------------------- | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Empty library           | `/index`                                  | Saved Brew names/identities, without generating an issue.                                                                        |
+| Reader welcome          | `/reader`                                 | Welcome content and Reader navigation.                                                                                           |
+| Brew without an edition | `/b/:id/read`                             | Saved configuration; frozen editions keep their existing immutable twins.                                                        |
+| Compose                 | `/b/:id/compose`                          | `section` and `sheet`; saved schedule, delivery enablement and section definitions.                                              |
+| Rules                   | `/rules`, `/rules/:id`                    | Selected saved definition; `tab=preview                                                                                          | log`. Preview evaluates matches without running actions. |
+| Feed library/audit      | `/feeds`                                  | `section=feeds                                                                                                                   | health                                                   | hidden`; hidden views also retain `page`. |
+| Newsletters list        | `/letters`, `/letters/:senderId`          | `view`, `page`, sender `sort`; exact filtered ranges and view unread count. Legacy `?sender=` filters remain readable.           |
+| Instance settings       | `/settings/runs`                          | Current capabilities; `setup=...` mirrors the setup hash dialog.                                                                 |
+| Browser settings        | `/settings/general`, `/settings/reading`  | Available controls and choices; current local browser values are explicitly excluded.                                            |
+| Setup settings          | `/settings/newsletters`, `/settings/data` | Shared setup guidance and capability-gated mail/OPML/transfer actions.                                                           |
+| Reader app settings     | `/settings/apps`                          | Saved access status, app username, protocol URLs and per-client notes. Generated passwords and dialog drafts are never exported. |
 
 These formats deliberately read persisted server state. They never save an
 unsaved form, generate an issue, execute a rule, mark a letter read or fetch a
@@ -647,7 +651,6 @@ source sheet. Undo prunes removed draft selections, while saved source reference
 protect the records. Additional role/label-only journeys verify both flows;
 light/dark browser checks cover preview retry, paging, phone layout and axe.
 
-
 ## Saved rule actions and settings feedback
 
 Each saved row retains its direct Edit, Copy, Delete, Logs and Apply controls and
@@ -708,7 +711,6 @@ checks Copy/replay/Undo outside the repository working directory.
 The M12.19 acceptance audit below adds complete execution totals/paging, old-shell
 landmarks, native-control checks and removed-Undo focus coverage to this evidence. OpenAPI, MCP, WebMCP, scoped tokens,
 the full action-log/settings view and llms.txt remain separate M12 criteria.
-
 
 ## M12.19 acceptance audit
 

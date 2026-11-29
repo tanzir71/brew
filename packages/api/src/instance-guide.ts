@@ -65,6 +65,10 @@ export async function instanceGuide(
       '- [Newsletters](/letters.md): Saved sender/letter views; JSON at /letters.json.',
       '- [Rules](/rules.md): Saved definitions, selected preview/log and execution pages; JSON at /rules.json.',
       '- [Instance setup](/settings/runs.md): Mode capabilities and setup; JSON at /settings/runs.json.',
+      '- [General settings](/settings/general.md): Controls for this browser; JSON at /settings/general.json. Current browser preferences are not server state. Change them in /settings/general.',
+      '- [Reading settings](/settings/reading.md): Reading controls and agent-mode behavior; JSON at /settings/reading.json. Current browser preferences are not included. Change them in /settings/reading.',
+      '- [Newsletter setup](/settings/newsletters.md): Mail connection guidance and private email-to-feed support; JSON at /settings/newsletters.json.',
+      '- [Data & backup](/settings/data.md): Available OPML and library-transfer actions; JSON at /settings/data.json.',
       '- [Apps & sync](/settings/apps.md): Reader protocol URLs, setup status and per-client instructions; JSON at /settings/apps.json. Generate app passwords only in the owner interface /settings/apps.',
     );
   lines.push('', '## Agent access', '');
