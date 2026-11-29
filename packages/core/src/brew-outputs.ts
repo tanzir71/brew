@@ -43,7 +43,7 @@ function documentFor(
     generatedAt: date(snapshot.generatedAt),
     timezone: snapshot.timezone,
     sections: snapshot.sections.map((section) => {
-      const htmlOptions = { baseUrl, local, images: section.images };
+      const htmlOptions = { baseUrl, local, images: section.images, imageUrl: options.imageUrl };
       const showBody = section.depth !== 'title' && section.depth !== 'brief';
       return {
         id: cleanText(section.id),
@@ -66,7 +66,9 @@ function documentFor(
                 readTimeMinutes: item.readTimeMinutes,
                 imageUrl:
                   section.images && item.imageUrl
-                    ? outputImage(item.imageUrl, baseUrl, local)
+                    ? options.imageUrl
+                      ? options.imageUrl(item.imageUrl)
+                      : outputImage(item.imageUrl, baseUrl, local)
                     : null,
                 summaryHtml: showBody ? outputHtml(item.summaryHtml, htmlOptions) || null : null,
                 ...(section.depth === 'full'
@@ -208,26 +210,32 @@ const issueUrl = (issue: BrewIssueDocument, baseUrl?: string) =>
     ? `${baseUrl}${brewIssuePath({ ...issue, id: issue.id || issue.issueNumber })}`
     : undefined;
 
-function atomDocument(info: BrewFeedInfo, issues: BrewIssueDocument[], baseUrl?: string): string {
+function atomDocument(
+  info: BrewFeedInfo,
+  issues: BrewIssueDocument[],
+  baseUrl?: string,
+  urls?: BrewOutputOptions['urls'],
+): string {
   const updated = [date(info.updatedAt), ...issues.map((issue) => issue.generatedAt)]
     .sort()
     .at(-1)!;
   const links = baseUrl
-    ? `<link rel="self" type="application/atom+xml" href="${escapeHtml(`${baseUrl}/b/${info.id}.atom`)}"/><link rel="alternate" type="text/html" href="${escapeHtml(`${baseUrl}/b/${info.id}`)}"/>`
+    ? `<link rel="self" type="application/atom+xml" href="${escapeHtml(urls?.feed(info.id, 'atom') ?? `${baseUrl}/b/${info.id}.atom`)}"/><link rel="alternate" type="text/html" href="${escapeHtml(urls?.brew(info.id) ?? `${baseUrl}/b/${info.id}`)}"/>`
     : '';
   const entries = issues
     .map(
       (issue) =>
-        `<entry><id>${escapeHtml(issueId(issue, baseUrl))}</id><title>${escapeHtml(issueTitle(issue))}</title><published>${issue.generatedAt}</published><updated>${issue.generatedAt}</updated>${baseUrl ? `<link rel="alternate" type="text/html" href="${escapeHtml(issueUrl(issue, baseUrl)!)}"/>` : ''}<content type="html">${escapeHtml(fragment(issue))}</content></entry>`,
+        `<entry><id>${escapeHtml(urls?.issue(issue) ?? issueId(issue, baseUrl))}</id><title>${escapeHtml(issueTitle(issue))}</title><published>${issue.generatedAt}</published><updated>${issue.generatedAt}</updated>${baseUrl ? `<link rel="alternate" type="text/html" href="${escapeHtml(urls?.issue(issue) ?? issueUrl(issue, baseUrl)!)}"/>` : ''}<content type="html">${escapeHtml(fragment(issue))}</content></entry>`,
     )
     .join('');
-  return `<?xml version="1.0" encoding="utf-8"?><feed xmlns="http://www.w3.org/2005/Atom"><id>${escapeHtml(feedId(info.id, baseUrl))}</id><title>${escapeHtml(info.name)}</title><updated>${updated}</updated><author><name>${escapeHtml(info.name)}</name></author>${links}${entries}</feed>`;
+  return `<?xml version="1.0" encoding="utf-8"?><feed xmlns="http://www.w3.org/2005/Atom"><id>${escapeHtml(urls?.brew(info.id) ?? feedId(info.id, baseUrl))}</id><title>${escapeHtml(info.name)}</title><updated>${updated}</updated><author><name>${escapeHtml(info.name)}</name></author>${links}${entries}</feed>`;
 }
 
 function jsonFeedDocument(
   info: BrewFeedInfo,
   issues: BrewIssueDocument[],
   baseUrl?: string,
+  urls?: BrewOutputOptions['urls'],
 ): string {
   return (
     JSON.stringify(
@@ -236,12 +244,15 @@ function jsonFeedDocument(
         title: cleanText(info.name),
         language: 'en',
         ...(baseUrl
-          ? { home_page_url: `${baseUrl}/b/${info.id}`, feed_url: `${baseUrl}/b/${info.id}.json` }
+          ? {
+              home_page_url: urls?.brew(info.id) ?? `${baseUrl}/b/${info.id}`,
+              feed_url: urls?.feed(info.id, 'json') ?? `${baseUrl}/b/${info.id}.json`,
+            }
           : {}),
         authors: [{ name: cleanText(info.name) }],
         items: issues.map((issue) => ({
-          id: issueId(issue, baseUrl),
-          ...(baseUrl ? { url: issueUrl(issue, baseUrl) } : {}),
+          id: urls?.issue(issue) ?? issueId(issue, baseUrl),
+          ...(baseUrl ? { url: urls?.issue(issue) ?? issueUrl(issue, baseUrl) } : {}),
           title: issueTitle(issue),
           date_published: issue.generatedAt,
           date_modified: issue.generatedAt,
@@ -260,13 +271,23 @@ export const renderBrewAtom = (
   snapshots: readonly BrewSnapshot[],
   options: BrewOutputOptions = {},
 ): string =>
-  atomDocument(info, feedDocuments(info, snapshots, options), outputBaseUrl(options.baseUrl));
+  atomDocument(
+    info,
+    feedDocuments(info, snapshots, options),
+    outputBaseUrl(options.baseUrl),
+    options.urls,
+  );
 export const renderBrewJsonFeed = (
   info: BrewFeedInfo,
   snapshots: readonly BrewSnapshot[],
   options: BrewOutputOptions = {},
 ): string =>
-  jsonFeedDocument(info, feedDocuments(info, snapshots, options), outputBaseUrl(options.baseUrl));
+  jsonFeedDocument(
+    info,
+    feedDocuments(info, snapshots, options),
+    outputBaseUrl(options.baseUrl),
+    options.urls,
+  );
 
 /** Compose and target adapters use the same frozen-content renderers. No I/O or clock reads. */
 export function renderBrewOutputs(
@@ -287,7 +308,7 @@ export function renderBrewOutputs(
     text: textDocument(local, false),
     markdown: textDocument(local, true),
     json: JSON.stringify(local, null, 2) + '\n',
-    feed: atomDocument(info, [external], baseUrl),
-    jsonFeed: jsonFeedDocument(info, [external], baseUrl),
+    feed: atomDocument(info, [external], baseUrl, options.urls),
+    jsonFeed: jsonFeedDocument(info, [external], baseUrl, options.urls),
   };
 }

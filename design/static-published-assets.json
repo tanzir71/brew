@@ -1,0 +1,75 @@
+{
+  "fileKey": "NcqNdBhgeg6om2CCZwrYV8",
+  "nodeId": "17:2",
+  "assets": [
+    {
+      "file": "brand-point.svg",
+      "slot": "Footer brand point",
+      "width": 5,
+      "height": 10,
+      "sha256": "008e6b3ea198030f5f3b19942621aeb3b9e202ab28f4170070ae780da872d190"
+    },
+    {
+      "file": "badge-dot.svg",
+      "slot": "Read-only badge lead",
+      "width": 6,
+      "height": 6,
+      "sha256": "43ce0c11102808c5e1ed4b3c303bb65b2c8fa700694088d130a4f535811cf8de"
+    },
+    {
+      "file": "rss.svg",
+      "slot": "Follow button icon",
+      "width": 14,
+      "height": 14,
+      "sha256": "dfcdb3acfb7189b18eb066d95f78fd377df549e8abcd59b7b04322c27807bdeb"
+    },
+    {
+      "file": "chevron-left.svg",
+      "nodeId": "17:35",
+      "slot": "Previous issue",
+      "width": 16,
+      "height": 16,
+      "sha256": "a69676c479f0bfc9f39c7cc006c8b0a18a9ceeb5b5d400ded6c60ec6e7d7d8cb"
+    },
+    {
+      "file": "chevron-right.svg",
+      "nodeId": "17:52",
+      "slot": "Next issue",
+      "width": 16,
+      "height": 16,
+      "sha256": "334735c80672de82b8e52cf60ee599d4cb381bb9b554925e7ff09a42a9a0d904"
+    },
+    {
+      "file": "lead.svg",
+      "nodeId": "17:61",
+      "slot": "Lead story image",
+      "width": 680,
+      "height": 320,
+      "sha256": "7d5a1ecf2d1e3f673e52b43dee40053d284806a34318dc20fbb1f1169cb0041c"
+    },
+    {
+      "file": "tools.png",
+      "nodeId": "17:78",
+      "slot": "Second story thumbnail",
+      "width": 120,
+      "height": 84,
+      "sha256": "d4273c2c21409c326b45d9a945dc072d8ba3c841634da76dfbece535c4a833e9"
+    },
+    {
+      "file": "variables.png",
+      "nodeId": "17:93",
+      "slot": "Third story thumbnail",
+      "width": 120,
+      "height": 84,
+      "sha256": "78897ccb90f51269e6e876313a3cce44e68ebbfcc08864f023d0b17f892f121c"
+    },
+    {
+      "file": "lock.svg",
+      "nodeId": "17:96",
+      "slot": "Private sections notice",
+      "width": 14,
+      "height": 14,
+      "sha256": "f3db8a94d8839018d654480c6cd68b9eb6d9c173db766e91730d2739ef89445f"
+    }
+  ]
+}

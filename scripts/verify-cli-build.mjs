@@ -52,16 +52,36 @@ await writeFile(
   path.join(temporary, 'package.json'),
   JSON.stringify({ name: 'brew-cli-isolated-verification', private: true, type: 'module' }),
 );
-await run(npm, [
-  'install',
-  '--ignore-scripts',
-  '--no-audit',
-  '--no-fund',
-  path.join(temporary, tarball),
-]);
+await run(npm, ['install', '--no-audit', '--no-fund', path.join(temporary, tarball)]);
 const installed = path.join(temporary, 'node_modules/brew-reader');
 const bin = path.join(installed, 'bin/brew-reader.mjs');
 assert.match(await run(bin, ['--help']), /brew-reader deploy cloudflare/);
+assert.match(await run(bin, ['publish', '--help']), /Newsletters are never published/);
+const fixtureDirectory = path.join(temporary, 'publisher-fixture');
+const fixtureOptions = JSON.parse(
+  await run(
+    path.join(root, 'node_modules/tsx/dist/cli.mjs'),
+    [path.join(root, 'targets/static/test/fixture.ts'), fixtureDirectory],
+    root,
+  ),
+);
+const privateBefore = await readFile(fixtureOptions.database);
+const publicDirectory = path.join(temporary, 'public-site');
+assert.match(
+  await run(bin, [
+    'publish',
+    '--database',
+    fixtureOptions.database,
+    '--out',
+    publicDirectory,
+    '--base-url',
+    fixtureOptions.baseUrl,
+  ]),
+  /Published 5 public issues/,
+);
+assert.deepEqual(await readFile(fixtureOptions.database), privateBefore);
+const { verifyStaticOutput } = await import('./verify-static-output.mjs');
+assert.equal((await verifyStaticOutput(publicDirectory)).htmlPages, 8);
 const args = [
   'deploy',
   'cloudflare',

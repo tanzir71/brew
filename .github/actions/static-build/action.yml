@@ -1,0 +1,36 @@
+name: Build a public Brew
+description: Refresh a separate RSS-only cache and render a validated public site
+inputs:
+  base-url:
+    description: Full public URL, including the repository path
+    required: true
+  config:
+    description: Public RSS configuration
+    default: targets/static/template/public.json
+  title:
+    description: Public site name
+    default: My Brew
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      with:
+        node-version: '24.22.2'
+        cache: npm
+    - run: npm ci --no-audit --no-fund
+      shell: bash
+    - run: npm run build:static
+      shell: bash
+    - name: Refresh public RSS only
+      run: node dist/targets/static/src/refresh.js "$PUBLIC_CONFIG" data/static-public/library.db
+      shell: bash
+      env:
+        PUBLIC_CONFIG: ${{ inputs.config }}
+    - name: Render public pages, feeds, twins and search
+      run: node packages/cli/bin/brew-reader.mjs publish --database data/static-public/library.db --out site --base-url "$PUBLIC_BASE" --title "$PUBLIC_TITLE" --schedule 'each weekday by GitHub Actions'
+      shell: bash
+      env:
+        PUBLIC_BASE: ${{ inputs.base-url }}
+        PUBLIC_TITLE: ${{ inputs.title }}
+    - run: node scripts/verify-static-output.mjs site
+      shell: bash

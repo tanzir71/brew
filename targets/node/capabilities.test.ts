@@ -21,7 +21,7 @@ it('reports wired Node capabilities without accepting client mode overrides', as
       webmcp: false,
       ai: { available: [], configured: false },
       readState: 'server',
-      publicCopy: false,
+      publicCopy: true,
       outputs: { twins: true, feed: true, webhook: true },
       actions: { undo: true },
     });

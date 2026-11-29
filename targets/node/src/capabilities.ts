@@ -14,7 +14,7 @@ export function nodeCapabilities(): Capabilities {
     webmcp: false,
     ai: { available: [], configured: false },
     readState: 'server',
-    publicCopy: false,
+    publicCopy: true,
     outputs: { twins: true, feed: true, webhook: true },
     actions: { undo: true },
   };

@@ -146,6 +146,16 @@ export function SetupDialog({
         </button>
       </div>
       <p>{guide.description}</p>
+      {topic === 'data' && capabilities?.publicCopy && (
+        <p>
+          Enable Public page in Schedule &amp; delivery, then run brew publish against your SQLite
+          library. Newsletters and private sections are excluded. Rebuild after changing privacy
+          settings.{' '}
+          <a href="https://github.com/tanzir71/brew/blob/main/docs/static-publishing.md">
+            Static publishing guide
+          </a>
+        </p>
+      )}
       {topic === 'agents' && <AgentPreferences />}
       {topic === 'apps' && (
         <a className="runs-button" href={agentPageHref('/settings/apps')}>

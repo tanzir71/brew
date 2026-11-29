@@ -4,6 +4,7 @@ web/dist/
 data/
 playwright-report/
 test-results/
+site/
 .env
 *.log
 

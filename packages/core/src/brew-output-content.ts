@@ -59,24 +59,38 @@ export function outputImage(value: string, baseUrl?: string, local = true): stri
 
 export function outputHtml(
   input: string | null | undefined,
-  options: { images: boolean; baseUrl?: string; local: boolean },
+  options: {
+    images: boolean;
+    baseUrl?: string;
+    local: boolean;
+    imageUrl?: (url: string) => string | null;
+    linkUrl?: (url: string) => string | null;
+    inlineStyles?: boolean;
+  },
 ): string {
   const html = sanitizeArticleHtml(cleanOutputText(input ?? ''), { images: options.images }) ?? '';
   const { document } = parseHTML(`<html><body><div id="output-root">${html}</div></body></html>`);
   const root = document.querySelector('#output-root')!;
   for (const link of root.querySelectorAll('a[href]')) {
-    const href = outputUrl(link.getAttribute('href')!, options.baseUrl, options.local);
+    const href = options.linkUrl
+      ? options.linkUrl(link.getAttribute('href')!)
+      : outputUrl(link.getAttribute('href')!, options.baseUrl, options.local);
     if (href) link.setAttribute('href', href);
     else link.removeAttribute('href');
   }
   for (const image of root.querySelectorAll('img')) {
-    const src = outputImage(image.getAttribute('src')!, options.baseUrl, options.local);
+    const src = options.imageUrl
+      ? options.imageUrl(image.getAttribute('src')!)
+      : outputImage(image.getAttribute('src')!, options.baseUrl, options.local);
     if (src) image.setAttribute('src', src);
     else image.remove();
   }
   // Feed readers do not receive the web/email stylesheet. Reset semantic slants inline.
-  for (const emphasis of root.querySelectorAll('em,i,cite,var'))
-    emphasis.setAttribute('style', 'font-style:normal');
+  if (options.inlineStyles === false)
+    for (const element of root.querySelectorAll('[style]')) element.removeAttribute('style');
+  else
+    for (const emphasis of root.querySelectorAll('em,i,cite,var'))
+      emphasis.setAttribute('style', 'font-style:normal');
   return root.innerHTML;
 }
 

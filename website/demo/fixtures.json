@@ -17,7 +17,7 @@
       "configured": false
     },
     "readState": "server",
-    "publicCopy": false,
+    "publicCopy": true,
     "outputs": {
       "twins": true,
       "feed": true,
@@ -64,7 +64,7 @@
           "sort": "newest"
         }
       ],
-      "createdAt": "2026-11-28T11:24:36.000Z"
+      "createdAt": "2026-11-29T02:36:34.000Z"
     },
     {
       "id": 2,
@@ -72,7 +72,7 @@
       "scheduleCron": "0 8 * * *",
       "enabled": true,
       "sections": [],
-      "createdAt": "2026-11-28T11:24:36.000Z"
+      "createdAt": "2026-11-29T02:36:34.000Z"
     }
   ],
   "/api/reader/navigation": {
@@ -1284,7 +1284,7 @@
     "id": 1,
     "name": "Morning",
     "enabled": true,
-    "createdAt": "2026-11-28T11:24:36.000Z",
+    "createdAt": "2026-11-29T02:36:34.000Z",
     "scheduleCron": "0 7 * * *",
     "sections": [
       {
@@ -1422,6 +1422,7 @@
             {
               "id": 5,
               "feedId": 11,
+              "sourceKind": "rss",
               "title": "The quiet structure behind interfaces that feel inevitable",
               "url": "https://example.test/1",
               "author": null,
@@ -1435,6 +1436,7 @@
             {
               "id": 6,
               "feedId": 12,
+              "sourceKind": "rss",
               "title": "Why the best local-first apps still ship a server",
               "url": "https://example.test/2",
               "author": null,
@@ -1448,6 +1450,7 @@
             {
               "id": 7,
               "feedId": 13,
+              "sourceKind": "rss",
               "title": "Figma’s variables panel, a month in",
               "url": "https://example.test/3",
               "author": null,
@@ -1461,6 +1464,7 @@
             {
               "id": 8,
               "feedId": 14,
+              "sourceKind": "rss",
               "title": "A field guide to calm notification design",
               "url": "https://example.test/4",
               "author": null,
@@ -1494,6 +1498,7 @@
             {
               "id": 1,
               "feedId": 1,
+              "sourceKind": "newsletter",
               "newsletter": {
                 "cleaning": {
                   "trackers": 3,
@@ -1514,6 +1519,7 @@
             {
               "id": 2,
               "feedId": 7,
+              "sourceKind": "newsletter",
               "newsletter": {
                 "cleaning": {
                   "trackers": 0,
@@ -1534,6 +1540,7 @@
             {
               "id": 3,
               "feedId": 5,
+              "sourceKind": "newsletter",
               "newsletter": {
                 "cleaning": {
                   "trackers": 5,
@@ -1554,6 +1561,7 @@
             {
               "id": 4,
               "feedId": 3,
+              "sourceKind": "newsletter",
               "newsletter": {
                 "cleaning": {
                   "trackers": 0,
@@ -1611,6 +1619,7 @@
             {
               "id": 9,
               "feedId": 15,
+              "sourceKind": "rss",
               "title": "SQLite in the browser is finally boring",
               "url": "https://example.test/9",
               "author": null,
@@ -1624,6 +1633,7 @@
             {
               "id": 10,
               "feedId": 16,
+              "sourceKind": "rss",
               "title": "Cron, queues and the 10 ms budget",
               "url": "https://example.test/10",
               "author": null,
@@ -1637,6 +1647,7 @@
             {
               "id": 11,
               "feedId": 17,
+              "sourceKind": "rss",
               "title": "Shipping one codebase to five runtimes",
               "url": "https://example.test/11",
               "author": null,
@@ -1650,6 +1661,7 @@
             {
               "id": 12,
               "feedId": 18,
+              "sourceKind": "rss",
               "title": "What we learned rewriting our feed parser",
               "url": "https://example.test/12",
               "author": null,
@@ -1663,6 +1675,7 @@
             {
               "id": 13,
               "feedId": 19,
+              "sourceKind": "rss",
               "title": "Readable diffs for configuration files",
               "url": "https://example.test/13",
               "author": null,
@@ -1682,7 +1695,7 @@
     "id": 2,
     "name": "Weekend",
     "enabled": true,
-    "createdAt": "2026-11-28T11:24:36.000Z",
+    "createdAt": "2026-11-29T02:36:34.000Z",
     "scheduleCron": "0 8 * * *",
     "sections": [],
     "timezone": "UTC",

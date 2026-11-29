@@ -1,0 +1,21 @@
+name: Static publishing template
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/static-build
+        with:
+          base-url: https://example.github.io/brew/
+          title: Public Brew template check
+      - run: npx vitest run packages/core/public-brew.test.ts targets/static/publish.test.ts targets/static/refresh.test.ts
+      - run: npx playwright install --with-deps chromium firefox
+      - run: node scripts/verify-static-publish.mjs

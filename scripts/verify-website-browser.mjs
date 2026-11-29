@@ -215,6 +215,14 @@ try {
     ).toBeVisible();
     await expect(page.locator('[role=alert]')).toHaveCount(0);
     await assertPreviewArtwork(page);
+    await page
+      .getByRole('region', { name: 'Schedule summary' })
+      .getByRole('button', { name: 'Edit', exact: true })
+      .click();
+    const schedule = page.getByRole('dialog', { name: 'Schedule & delivery', exact: true });
+    await expect(schedule.getByRole('switch', { name: 'Public page', exact: true })).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(schedule).not.toBeVisible();
     for (const field of await page
       .locator('.compose-editor .brew-field-value .brew-segmented')
       .evaluateAll((nodes) =>

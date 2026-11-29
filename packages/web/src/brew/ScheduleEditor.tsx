@@ -449,7 +449,7 @@ export function ScheduleEditor({
             <DeliveryRow
               icon="globe"
               label="Public page"
-              description="Publish a read-only copy to GitHub Pages."
+              description="Allow a read-only copy with brew publish. Rebuild to update GitHub Pages."
               checked={value.delivery.publicCopy}
               available={publicReady}
               onChange={(publicCopy) => delivery({ publicCopy })}

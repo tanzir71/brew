@@ -1,4 +1,17 @@
-# Brew reader deployment
+# Brew reader deployment and publishing
+
+Publish public frozen issues from your own SQLite library:
+
+```sh
+brew publish --database data/brew.db --out site --base-url https://you.github.io/brew/
+```
+
+Enable Public page for the Brew in Schedule & delivery first. Newsletters are
+never published; private sections are excluded from HTML, text twins, feeds and
+search. The input library is read-only. Rebuild and redeploy after changing
+privacy settings to remove old public pages. `brew publish --help` lists options.
+See the [static publishing guide](https://github.com/tanzir71/brew/blob/main/docs/static-publishing.md)
+for the scheduled GitHub Action and the public-source template.
 
 Deploy the private Brew reader to your own Cloudflare account with Node 22.12+:
 

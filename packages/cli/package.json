@@ -1,6 +1,6 @@
 {
   "name": "brew-reader",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Deploy your own private Brew reader",
   "type": "module",
   "license": "UNLICENSED",
@@ -8,7 +8,8 @@
     "node": ">=22.12.0"
   },
   "bin": {
-    "brew-reader": "bin/brew-reader.mjs"
+    "brew-reader": "bin/brew-reader.mjs",
+    "brew": "bin/brew-reader.mjs"
   },
   "files": [
     "bin",
@@ -20,6 +21,8 @@
     "prepack": "node bin/check-package.mjs"
   },
   "dependencies": {
+    "better-sqlite3": "12.11.1",
+    "pagefind": "1.6.0",
     "wrangler": "4.168.0"
   },
   "repository": {

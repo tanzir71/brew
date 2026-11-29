@@ -3,6 +3,13 @@ import type { BrewDepth, BrewLayout } from './composition.js';
 export interface BrewOutputOptions {
   /** Instance origin for absolute links/proxied images in externally consumed output. */
   baseUrl?: string;
+  /** Target-owned public URLs; the private app keeps its existing routes. */
+  urls?: {
+    brew: (id: number) => string;
+    issue: (issue: BrewIssueDocument) => string;
+    feed: (id: number, format: 'atom' | 'json') => string;
+  };
+  imageUrl?: (url: string) => string | null;
 }
 
 /** Content-only twin. Mutable reading state, source queries and delivery settings stay private. */

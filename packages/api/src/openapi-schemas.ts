@@ -78,6 +78,7 @@ const section = {
   filter: object({ match: values('all', 'any'), conditions: array(condition) }),
   days: array(int),
   note: str,
+  private: bool,
 };
 const requiredSection = [
   'id',
@@ -457,6 +458,7 @@ export const schemas: Record<string, SchemaObject> = {
                 object(
                   {
                     feedId: id,
+                    sourceKind: values('rss', 'newsletter'),
                     contentHtml: nstr,
                     newsletter: object({ cleaning: nullable(ref('NewsletterCleaning')) }),
                   },

@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "name": "Morning",
+  "timezone": "UTC",
+  "sections": [
+    { "id": "design", "title": "Design & craft", "feeds": ["sample:design"], "layout": "lead" },
+    { "id": "reading", "title": "From your feeds", "feeds": ["sample:reading"], "layout": "grid" },
+    {
+      "id": "engineering",
+      "title": "Engineering",
+      "feeds": ["sample:engineering"],
+      "layout": "headlines",
+      "depth": "title"
+    }
+  ]
+}

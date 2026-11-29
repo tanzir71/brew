@@ -150,6 +150,8 @@ export function validateComposition(value: unknown): asserts value is BrewConfig
     if (!section || typeof section.id !== 'string' || !section.id || ids.has(section.id))
       throw new Error('Sections need unique IDs.');
     ids.add(section.id);
+    if (section.private !== undefined && typeof section.private !== 'boolean')
+      throw new Error('Choose whether this section is private.');
     if (
       typeof section.title !== 'string' ||
       !section.title.trim() ||

@@ -66,7 +66,7 @@ for (const theme of ['light', 'dark'])
       sheet.getByRole('switch', { name: 'Atom and JSON feed', exact: true }),
     ).toBeEnabled();
     await expect(sheet.getByRole('switch', { name: 'Webhook', exact: true })).toBeEnabled();
-    await expect(sheet.getByRole('switch', { name: 'Public page', exact: true })).toBeDisabled();
+    await expect(sheet.getByRole('switch', { name: 'Public page', exact: true })).toBeEnabled();
     await expect(
       sheet.getByRole('button', { name: 'Send a test now', exact: true }),
     ).toBeDisabled();

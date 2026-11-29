@@ -36,6 +36,8 @@ export interface BrewSection {
   filter?: { match: 'all' | 'any'; conditions: RuleCondition[] };
   days?: number[];
   note?: string;
+  /** Omit this section from every public format and search index. */
+  private?: boolean;
 }
 export interface BrewSchedule {
   kind: 'daily' | 'weekdays' | 'weekly' | 'monthly';
@@ -65,6 +67,8 @@ export interface BrewConfig {
 export type BrewConfigDraft = Omit<BrewConfig, 'id' | 'createdAt' | 'scheduleCron'>;
 export type BrewSnapshotItem = BrewItem & {
   feedId?: number;
+  /** Frozen provenance survives article/feed retention and deletion. */
+  sourceKind?: 'rss' | 'newsletter';
   contentHtml?: string | null;
   newsletter?: { cleaning: NewsletterCleaning | null };
 };

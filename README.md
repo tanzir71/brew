@@ -21,6 +21,11 @@ comes from protocol integration tests.
 
 ## Architecture
 
+Static publishing is available from the source checkout with `brew publish`:
+opt-in frozen issues, text twins, feeds, archive and local Pagefind search.
+Newsletters and private sections are excluded. The [publishing guide](docs/static-publishing.md)
+includes a weekday/manual GitHub Action and a separate public RSS cache.
+
 Cloudflare's Worker target and the resumable `brew-reader@0.1.1` deployment CLI
 are available. See [installation](docs/cloudflare-install.md) and
 [runtime limits](docs/cloudflare.md). Run `npx brew-reader deploy cloudflare`
@@ -65,8 +70,8 @@ do not expose capability data to feature controls.
 Open `/settings/runs` (or the Reader's Mode chip) for the current instance,
 capability table, and setup guides. Unavailable connections stay visible. Browser, Node and current-source Cloudflare builds
 support private `.brew` export, reviewed import and durable Undo there; see the
-[library transfer guide](docs/library-transfer.md). The remaining client-state portability audit
-is still open. The data guide also offers OPML and the Node backup command.
+[library transfer guide](docs/library-transfer.md). Complete browser preferences travel in current-source
+format-two archives. The data guide also offers OPML and the Node backup command.
 
 Settings → **General** and **Reading** open native dialogs at
 `/settings/runs#preferences-general` and `#preferences-reading`. Changes save in

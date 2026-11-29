@@ -1,0 +1,45 @@
+# Copy this file to .github/workflows/publish.yml in your fork.
+# Select Settings → Pages → Source → GitHub Actions first.
+name: Publish my Brew
+on:
+  schedule:
+    - cron: '0 7 * * 1-5'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: published-brew
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: data/static-public
+          key: public-rss-v1-${{ runner.os }}-${{ hashFiles('targets/static/template/public.json') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: public-rss-v1-${{ runner.os }}-${{ hashFiles('targets/static/template/public.json') }}-
+      - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
+        id: pages
+      - uses: ./.github/actions/static-build
+        with:
+          base-url: ${{ steps.pages.outputs.base_url }}/
+          title: My Brew
+      - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
+        with:
+          path: site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
+        id: deployment

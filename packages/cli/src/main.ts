@@ -12,6 +12,7 @@ import { deployCloudflare } from './deploy.js';
 export const help = `Brew reader deployment (Node 22.12+)
 
   brew-reader deploy cloudflare [options]
+  brew publish --database data/brew.db --base-url https://you.github.io/brew/
 
   --origin https://brew.example.com  Unused hostname in this Cloudflare account
   --owner owner@example.com         Only this email may enter the owner app
@@ -89,6 +90,15 @@ async function runWrangler(args: string[], directory: string, env: NodeJS.Proces
   });
 }
 export async function runCli(args = process.argv.slice(2), env: NodeJS.ProcessEnv = process.env) {
+  if (args[0] === 'publish') {
+    const { runPublish } = await import(new URL('./static/publish.mjs', import.meta.url).href);
+    try {
+      await runPublish(args.slice(1), env);
+    } catch (error) {
+      throw new DeployError(error instanceof Error ? error.message : 'Publication stopped.');
+    }
+    return;
+  }
   const parsed = parseArgs(args);
   if (parsed.help) {
     process.stdout.write(help);
