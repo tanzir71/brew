@@ -187,6 +187,30 @@ export const settings = sqliteTable('settings', {
   value: text('value').notNull(),
 });
 
+export const briefs = sqliteTable(
+  'briefs',
+  {
+    id: text('id').primaryKey().notNull(),
+    brewId: integer('brew_id')
+      .notNull()
+      .references(() => brews.id, { onDelete: 'cascade' }),
+    sectionId: text('section_id').notNull(),
+    provider: text('provider').notNull(),
+    model: text('model').notNull(),
+    contentMd: text('content_md').notNull(),
+    citationsJson: text('citations_json').notNull(),
+    createdAt: timestamp('created_at').notNull(),
+  },
+  (table) => [
+    index('briefs_brew_id').on(table.brewId),
+    check(
+      'briefs_provider',
+      sql`${table.provider} IN ('byo','ollama','workers-ai','chrome-builtin')`,
+    ),
+    check('briefs_citations_json', sql`json_valid(${table.citationsJson})`),
+  ],
+);
+
 export const savedSourceSearches = sqliteTable('saved_source_searches', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   clientId: text('client_id').notNull().unique(),
@@ -418,6 +442,7 @@ export const brewScheduleConfigs = sqliteTable(
 );
 
 export const schema = {
+  briefs,
   brewScheduleCaptures,
   brewScheduleConfigs,
   brewScheduleCandidates,

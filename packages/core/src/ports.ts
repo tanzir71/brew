@@ -120,6 +120,8 @@ export interface BrewStoragePort {
   nextIssueNumber(id: number): number;
   savedSourceSearch(id: number): { query: string } | undefined;
   compositionItems(query: BrewItemQuery): BrewCandidate[];
+  /** Production adapters batch cache reads; previews never write a cache. */
+  briefs?(ids: string[]): import('./types/brief.js').BriefCacheRow[];
   articleStates(ids: number[]): import('./types/legacy-brew.js').BrewArticleState[];
   setting(key: string): string | undefined;
   setSetting(key: string, value: string): void;

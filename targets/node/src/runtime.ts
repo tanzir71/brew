@@ -1,4 +1,5 @@
 import type { FastifyBaseLogger } from 'fastify';
+import { configureAI } from '../../../packages/core/src/ai-config.js';
 import type { ClockPort } from '../../../packages/core/src/ports.js';
 import type { OutboundMailPort } from '../../../packages/core/src/types/delivery.js';
 import type { ArchiveApiPort } from '../../../packages/api/src/archive-port.js';
@@ -49,6 +50,11 @@ export function createNodeRuntime(database: BrewDatabase, options: NodeRuntimeOp
     });
   const broker = new SseBroker();
   const brewService = new BrewService(database, options.clock, {
+    ai: configureAI(
+      options.ai === null ? {} : (options.ai ?? process.env),
+      ['byo', 'ollama'],
+      fetcher,
+    ),
     mail: options.outboundMail,
     fetcher,
     baseUrl: options.publicUrl,

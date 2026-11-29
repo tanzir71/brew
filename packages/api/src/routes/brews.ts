@@ -1,4 +1,5 @@
 import { documented, response, errors, jsonBody, pathId } from '../openapi.js';
+import { AIError } from '../../../core/src/types/ai.js';
 import { str, bool, id, date, nullable, array, object, ref } from '../openapi-schemas.js';
 import { renderBrewEmail } from '../../../core/src/brew-outputs.js';
 import type { Hono } from 'hono';
@@ -125,7 +126,7 @@ export function registerBrewRoutes(
       parameters: [pathId],
       description:
         'Can run configured delivery channels. Uses the saved composition or legacy configuration.',
-      responses: { 200: response(ref('BrewIssue')), ...errors(404) },
+      responses: { 200: response(ref('BrewIssue')), ...errors(404, 503) },
     }),
     async (c) => {
       try {
@@ -137,7 +138,11 @@ export function registerBrewRoutes(
             : await service.generate(id),
         );
       } catch (error) {
-        return json(c, { error: errorMessage(error, 'Brew not found') }, 404);
+        return json(
+          c,
+          { error: errorMessage(error, 'Brew not found') },
+          error instanceof AIError ? 503 : 404,
+        );
       }
     },
   );

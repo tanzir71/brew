@@ -1454,3 +1454,112 @@ it('keeps AI off and owner-only, then uses the actual Worker graph for each expl
     ).results,
   ).toEqual([]);
 });
+
+it('freezes source-scoped Briefs through the real Worker graph and reuses the D1 cache for both providers', async () => {
+  await env.DB.batch([
+    env.DB.prepare(
+      "INSERT INTO feeds(id,url,title) VALUES(101,'https://source.test/feed','Database journal'),(102,'https://foreign.test/feed','Foreign')",
+    ),
+    env.DB
+      .prepare(`INSERT INTO articles(id,feed_id,guid,url,title,content_html,published_at,hash) VALUES
+      (201,101,'201','https://source.test/201','SQLite adds concurrent database writes','<p>SQLite adds concurrent database writes.</p>',1000,'201'),
+      (202,101,'202','https://source.test/202','Concurrent database writes arrive in SQLite','<p>Concurrent database writes arrive in SQLite.</p>',2000,'202'),
+      (203,102,'203','https://foreign.test/203','Foreign private report','<p>Never supply this report.</p>',3000,'203')`),
+  ]);
+  const post = (path: string, value: unknown) =>
+    request(path, {
+      method: 'POST',
+      headers: { origin: base, 'content-type': 'application/json' },
+      body: JSON.stringify(value),
+    });
+  for (const mode of ['byo', 'workers']) {
+    await worker.fetch(`${base}/__review/ai-config`, {
+      method: 'POST',
+      body: JSON.stringify({ mode }),
+    });
+    const created = await post('/api/brew-configs/composition', {
+      name: 'Morning',
+      enabled: false,
+      timezone: 'UTC',
+      schedule: { kind: 'daily', time: '07:00' },
+      delivery: defaultDelivery(),
+      sections: [
+        {
+          ...newBrewSection('database'),
+          depth: 'brief',
+          onlyUnread: false,
+          sources: [{ kind: 'feed', id: 101 }],
+        },
+      ],
+    });
+    expect(created.status, await created.clone().text()).toBe(201);
+    const { id } = (await created.json()) as { id: number };
+    const preview = await post(`/api/brew-configs/${id}/preview`, {});
+    expect(preview.status, await preview.clone().text()).toBe(200);
+    expect(JSON.stringify(await preview.json())).toContain('pending');
+    const calls = async () =>
+      mode === 'workers'
+        ? ((await (await worker.fetch(`${base}/__review/ai-calls`)).json()) as unknown[])
+        : ((await (
+            await env.UPSTREAM.fetch('https://source.test/__review/emails')
+          ).json()) as unknown[]);
+    expect(await calls()).toHaveLength(0);
+    const generated = await post(`/api/brew-configs/${id}/generate`, {});
+    expect(generated.status, await generated.clone().text()).toBe(200);
+    const issue = (await generated.json()) as {
+      sections: Array<{
+        brief: { sourceIds: number[]; citations: Array<{ number: number; articleId: number }> };
+      }>;
+    };
+    expect(issue.sections[0]!.brief.sourceIds).toEqual([202, 201]);
+    expect(issue.sections[0]!.brief.citations).toEqual([
+      { number: 1, articleId: 202 },
+      { number: 2, articleId: 201 },
+    ]);
+    expect(JSON.stringify(await calls())).not.toMatch(/Foreign private|Never supply this report/);
+    expect(await calls()).toHaveLength(1);
+    const again = await post(`/api/brew-configs/${id}/generate`, {});
+    expect(again.status, await again.clone().text()).toBe(200);
+    expect(await calls()).toHaveLength(1);
+    expect(await env.DB.prepare('SELECT count(*) n FROM briefs').first()).toEqual({ n: 1 });
+    const frozen = await env.DB.prepare(
+      'SELECT rendered_json FROM brews ORDER BY id DESC LIMIT 1',
+    ).first<{ rendered_json: string }>();
+    expect(frozen!.rendered_json).toContain('SQLite adds concurrent database writes.');
+    expect(frozen!.rendered_json).not.toContain('private-model-fixture');
+    await env.DB.prepare('DELETE FROM brew_configs').run();
+  }
+  await worker.fetch(`${base}/__review/ai-config`, {
+    method: 'POST',
+    body: JSON.stringify({ mode: 'workers' }),
+  });
+  const scheduled = await post('/api/brew-configs/composition', {
+    name: 'Scheduled cited reading',
+    enabled: true,
+    timezone: 'UTC',
+    schedule: { kind: 'daily', time: '12:00' },
+    delivery: defaultDelivery(),
+    sections: [
+      {
+        ...newBrewSection('database'),
+        depth: 'brief',
+        onlyUnread: false,
+        sources: [{ kind: 'feed', id: 101 }],
+      },
+    ],
+  });
+  expect(scheduled.status, await scheduled.clone().text()).toBe(201);
+  for (let invocation = 0; invocation < 8; invocation++) {
+    await worker.scheduled({ scheduledTime: new Date(now) });
+    const queries = await env.DB.prepare(
+      "SELECT value FROM settings WHERE key='review:cron:queries'",
+    ).first<{ value: string }>();
+    expect(Number(queries!.value)).toBeLessThanOrEqual(50);
+    if ((await env.DB.prepare('SELECT count(*) n FROM brews').first<{ n: number }>())!.n) break;
+  }
+  expect(await env.DB.prepare('SELECT count(*) n FROM briefs').first()).toEqual({ n: 1 });
+  expect(await env.DB.prepare('SELECT count(*) n FROM brews').first()).toEqual({ n: 1 });
+  expect(await (await worker.fetch(`${base}/__review/ai-calls`)).json()).toHaveLength(1);
+  await worker.scheduled({ scheduledTime: new Date(now) });
+  expect(await (await worker.fetch(`${base}/__review/ai-calls`)).json()).toHaveLength(1);
+});

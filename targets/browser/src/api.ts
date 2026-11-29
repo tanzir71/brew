@@ -94,7 +94,7 @@ export class BrowserApi {
       new SqlBrewStorage(storage, options.timezone),
       clock,
       browserRegex,
-      { baseUrl: options.origin, fetcher },
+      { baseUrl: options.origin, fetcher, ai },
     );
     const articles = new SqlArticles(storage, fetcher, clock.now);
     const events: ApiServices['events'] = { subscribe: () => () => {} };

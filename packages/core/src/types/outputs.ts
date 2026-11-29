@@ -29,6 +29,8 @@ export interface BrewIssueDocument {
     depth: BrewDepth;
     images: boolean;
     noteHtml?: string;
+    brief?: import('./brief.js').BrewBrief;
+    briefNotice?: string;
     items: Array<{
       id: number;
       title: string;

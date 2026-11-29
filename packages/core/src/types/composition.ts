@@ -77,6 +77,8 @@ export interface BrewSnapshotSection extends BrewSection {
   matchingItems: number;
   eligibleItems: number;
   noteHtml?: string;
+  brief?: import('./brief.js').BrewBrief;
+  briefStatus?: { state: 'needs-model' | 'pending' | 'failed'; message: string };
 }
 export interface BrewSnapshot {
   version: 2;

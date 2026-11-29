@@ -50,7 +50,7 @@ test('the actual WASM engine runs every canonical migration and maintains FTS5 t
     await engine.migrate(migrations, 'Asia/Dhaka');
     expect(
       (await engine.execute([{ sql: 'SELECT count(*) FROM __brew_migrations' }]))[0]!.rows,
-    ).toEqual([[21]]);
+    ).toEqual([[22]]);
     await engine.execute([feed, article]);
     expect(
       (
@@ -209,7 +209,7 @@ test('Node and WASM migrate the same legacy SQLite bytes with identical composit
     await engine.migrate(migrations, 'UTC');
     expect(
       (await engine.execute([{ sql: 'SELECT count(*) FROM __brew_migrations' }]))[0]!.rows,
-    ).toEqual([[21]]);
+    ).toEqual([[22]]);
   } finally {
     engine?.close();
     node.close();
@@ -228,7 +228,7 @@ test('failed migration data and DDL roll back without advancing the durable migr
         [
           ...migrations,
           {
-            name: '0021_bad.sql',
+            name: '0023_bad.sql',
             sql: 'CREATE TABLE incomplete(x); INSERT INTO missing VALUES(1);',
           },
         ],
@@ -241,7 +241,7 @@ test('failed migration data and DDL roll back without advancing the durable migr
         persisted.prepare("SELECT name FROM sqlite_master WHERE name='incomplete'").get(),
       ).toBeUndefined();
       expect(
-        persisted.prepare("SELECT name FROM __brew_migrations WHERE name='0021_bad.sql'").get(),
+        persisted.prepare("SELECT name FROM __brew_migrations WHERE name='0023_bad.sql'").get(),
       ).toBeUndefined();
     } finally {
       persisted.close();

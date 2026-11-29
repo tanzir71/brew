@@ -15,6 +15,7 @@ export function cloudflareBrewServices(
     regex?: RegexPort;
     outboundMail?: ApiServices['outboundMail'];
     brewStorage?: AsyncBrewStoragePort;
+    ai?: import('../../../packages/core/src/ai-config.js').AIConfiguration;
   },
 ) {
   options = {
@@ -35,6 +36,7 @@ export function cloudflareBrewServices(
       clock,
       options.regex,
       {
+        ai: options.ai,
         fetcher: services.fetcher,
         mail: options.outboundMail,
         baseUrl: options.outputBaseUrl,

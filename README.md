@@ -34,7 +34,8 @@ Worker/WASM, web assets and canonical migrations.
 
 Current-source builds also provide opt-in BYO, Ollama, Workers AI and browser-native model
 connections, with status and an explicit connection test in Where Brew runs. Connections stay
-off by default. Cited Brief generation and its cache remain in progress. See the
+off by default. Brief sections generate cited summaries when an issue is made and reuse
+their private cache for identical inputs. Compose previews never invoke a model. See the
 [model connection guide](docs/ai-providers.md) for setup and credential storage.
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https%3A%2F%2Fgithub.com%2Ftanzir71%2Fbrew%2Ftree%2Fmain)
@@ -230,8 +231,8 @@ multiple library sources, layouts, depth, image/unread options, Rules-grade
 filters, per-section days and Markdown Notes. Web, sandboxed Email and Atom
 previews use the current unsaved draft without creating an issue. Make one now
 flushes the draft before generating a frozen issue. Email, AI Briefs and
-newsletter sources show their setup requirements; their delivery/ingestion work
-remains in subsequent milestones.
+newsletter sources show their setup requirements. Configured Brief sections include
+numbered citations to their selected source stories.
 
 Migration 0006 preserves original legacy sections and frozen issue payloads,
 while adding the canonical Compose model. Node applies its portable data step
@@ -532,7 +533,8 @@ Generated issues freeze a letter’s cleaning note and a plain-text excerpt for 
 newsletter Grid cards. Their timestamps use the archived issue’s date and time zone.
 Read letter opens the existing reader; Open inbox returns to Newsletters. See the
 [M10 corpus and visual review](docs/newsletter-exit-review.md) for the 20-template
-browser checks and Figma comparison. Opt-in Brief generation follows in M17.
+browser checks and Figma comparison. Opt-in Brief generation and its source-scoped cache
+are available in current-source builds.
 
 The address card reflects the configured mail capability and copies the receiving address.
 **Forward from Gmail** explains address verification and a narrow forwarding filter for

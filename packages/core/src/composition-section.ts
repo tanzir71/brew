@@ -73,7 +73,7 @@ export async function finishCompositionSection(
   section: BrewSection,
   eligible: BrewCandidate[],
   regex: RegexPort,
-): Promise<{ section: BrewSnapshotSection; warnings: string[] }> {
+): Promise<{ section: BrewSnapshotSection; warnings: string[]; selected: BrewCandidate[] }> {
   if (section.kind !== 'items') return renderCompositionSection(section, [], 0, 0);
   const matching = await matchingContexts(eligible, section.filter, regex);
   const ranked = matching.map((row) => ({ row, rank: compositionRank(section, row) }));
@@ -91,11 +91,16 @@ export function renderCompositionSection(
   selected: BrewCandidate[],
   eligibleItems: number,
   matchingItems: number,
-): { section: BrewSnapshotSection; warnings: string[] } {
+): { section: BrewSnapshotSection; warnings: string[]; selected: BrewCandidate[] } {
+  const definition = { ...section } as BrewSnapshotSection;
+  // Generated output is never accepted from an editable/imported configuration.
+  delete definition.brief;
+  delete definition.briefStatus;
   if (section.kind !== 'items')
     return {
+      selected: [],
       section: {
-        ...section,
+        ...definition,
         items: [],
         eligibleItems: 0,
         matchingItems: 0,
@@ -109,10 +114,11 @@ export function renderCompositionSection(
       warnings: [],
     };
   return {
+    selected: selected.slice(0, section.maxItems),
     warnings:
       section.depth === 'brief' ? [`${section.title}: Brief needs a configured AI provider.`] : [],
     section: {
-      ...section,
+      ...definition,
       eligibleItems,
       matchingItems,
       items: selected.slice(0, section.maxItems).map((row) => ({

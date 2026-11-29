@@ -1,0 +1,31 @@
+{
+  "fileKey": "NcqNdBhgeg6om2CCZwrYV8",
+  "nodeId": "8:354",
+  "sessionId": "2e723d39-9e4a-436d-a7df-9db3a04712d2",
+  "assets": [
+    {
+      "file": "packages/web/public/figma/brief/5ea39.svg",
+      "slot": "header sparkle",
+      "width": 16,
+      "height": 16,
+      "root": "<svg preserveAspectRatio=\"none\" overflow=\"visible\" style=\"display: block;\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\" xmlns=\"http://www.w3.org/2000/svg\">",
+      "sha256": "795314919d13bf8c1661215b9e00a6f21d17ded4512e0ffb393b9634cf676d72"
+    },
+    {
+      "file": "packages/web/public/figma/brief/871a1.svg",
+      "slot": "hide button",
+      "width": 16,
+      "height": 16,
+      "root": "<svg preserveAspectRatio=\"none\" overflow=\"visible\" style=\"display: block;\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\" xmlns=\"http://www.w3.org/2000/svg\">",
+      "sha256": "758c7333843ad40f4c3e472054302f61f8e96e0115ca403b4e01f9bcb37546f9"
+    },
+    {
+      "file": "packages/web/public/figma/brief/79e7a.svg",
+      "slot": "citation chip",
+      "width": 14,
+      "height": 14,
+      "root": "<svg preserveAspectRatio=\"none\" overflow=\"visible\" style=\"display: block;\" width=\"14\" height=\"14\" viewBox=\"0 0 14 14\" fill=\"none\" xmlns=\"http://www.w3.org/2000/svg\">",
+      "sha256": "c0c82ea304240cb12b3cc260ec436b8d1323a58809c5c04029827c73f75e0cf1"
+    }
+  ]
+}

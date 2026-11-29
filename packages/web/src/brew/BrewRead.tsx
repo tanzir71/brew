@@ -12,13 +12,13 @@ import {
 } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { BrewFormats } from './BrewFormats';
+import { BriefCard } from './BriefCard';
 import { useBrewReadState } from './useBrewReadState';
 import type { BrewArticleState, BrewConfig, BrewItem } from '@brew/core/types/legacy-brew';
 import type { BrewSnapshotItem, BrewIssue } from '@brew/core/types/brew';
 import { updateArticleState } from '../articleState';
 import { Avatar, Button, Chip } from '../components/controls';
 import { Icon } from '../components/Icon';
-import { Badge } from '../components/Badge';
 import { letterDate, senderInitial } from '../newsletters/dates';
 import { newsletterCleaningLabel } from '../newsletters/cleaning';
 import { useBulkRead } from '../hooks/useBulkRead';
@@ -364,10 +364,14 @@ export function BrewRead({
                   <p className="brew-section-lede type-reading-lede">{section.divider}</p>
                 )}
                 {'depth' in section && section.depth === 'brief' && (
-                  <p className="compose-brief-gate">
-                    <Badge tone="locked">Set up AI</Badge>
-                    <a href="/settings/runs#setup-ai">Configure Briefs</a>
-                  </p>
+                  <BriefCard
+                    key={`${snapshot.id}:${section.id}`}
+                    section={section}
+                    onSource={(id) => {
+                      opener.current = document.activeElement as HTMLElement;
+                      setOpen(id);
+                    }}
+                  />
                 )}
                 {!section.items.length ? (
                   <p className="brew-section-empty">No stories for this section today.</p>

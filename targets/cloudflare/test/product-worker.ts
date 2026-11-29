@@ -46,6 +46,19 @@ const withMail = (env: ProductEnv): ProductEnv => ({
           async run(model, input) {
             modelCalls.push({ model, input });
             if (aiMode === 'error') throw new Error('private-model-fixture upstream failure');
+            try {
+              const source = JSON.parse(input.messages[1]?.content ?? '');
+              if (Array.isArray(source.sources))
+                return {
+                  response: JSON.stringify({
+                    sentences: [
+                      { text: 'SQLite adds concurrent database writes.', citations: [1, 2] },
+                    ],
+                  }),
+                };
+            } catch {
+              /* The fixed connection check is ordinary text. */
+            }
             return { response: 'Brew model ready.' };
           },
         },

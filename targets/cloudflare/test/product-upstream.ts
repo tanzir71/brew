@@ -39,7 +39,16 @@ export default {
     }
     calls.push(path);
     if (path === '/v1/chat/completions') {
-      const body = await request.json();
+      const body = (await request.json()) as { messages?: Array<{ content: string }> };
+      let content = 'Brew model ready.';
+      try {
+        if (Array.isArray(JSON.parse(body.messages?.[1]?.content ?? '').sources))
+          content = JSON.stringify({
+            sentences: [{ text: 'SQLite adds concurrent database writes.', citations: [1, 2] }],
+          });
+      } catch {
+        /* Fixed text connection check. */
+      }
       emails.push({
         url: request.url,
         authorization: request.headers.get('authorization'),
@@ -49,7 +58,7 @@ export default {
         body,
       });
       return Response.json({
-        choices: [{ finish_reason: 'stop', message: { content: 'Brew model ready.' } }],
+        choices: [{ finish_reason: 'stop', message: { content } }],
       });
     }
     if (path === '/emails') {

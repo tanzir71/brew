@@ -689,6 +689,31 @@ h3 {
     margin-left: 0;
   }
 }
+.brew-brief-output {
+  padding: 20px;
+  margin-bottom: 16px;
+  border: 1px solid var(--brew-border-default);
+  border-radius: 12px;
+  background: var(--brew-bg-canvas);
+}
+.brew-brief-output h3 {
+  margin: 0 0 12px;
+  font: 500 13px/16px var(--brew-font-ui);
+}
+.brew-brief-output p {
+  margin: 0 0 12px;
+  font: 400 17px/31px var(--brew-font-reading);
+  color: var(--brew-text-soft);
+}
+.brew-brief-output ul {
+  margin: 0;
+  padding-left: 20px;
+  font: 400 12px/24px var(--brew-font-ui);
+}
+.brew-brief-output a {
+  display: inline-block;
+  min-height: 24px;
+}
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

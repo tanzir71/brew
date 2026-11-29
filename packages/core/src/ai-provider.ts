@@ -181,6 +181,9 @@ export class HttpAIPort implements AIPort {
     this.key = config.apiKey;
   }
   private readonly key?: string;
+  get cacheIdentity() {
+    return this.endpoint;
+  }
   async generate(request: AIRequest): Promise<AIResult> {
     const maxTokens = aiInput(request);
     return aiOperation(

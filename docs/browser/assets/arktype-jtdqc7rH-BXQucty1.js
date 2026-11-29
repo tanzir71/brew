@@ -1,1 +1,0 @@
-import{a as e}from"./index-MEB1_d2J.js";function t(){return(t,n)=>t[e(n)===`output`?`out`:`in`].toJsonSchema(n)}export{t as default};

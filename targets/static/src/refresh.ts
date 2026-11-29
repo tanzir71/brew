@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { configureAI, type AIEnvironment } from '../../../packages/core/src/ai-config.js';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import { pathToFileURL } from 'node:url';
@@ -45,7 +46,9 @@ export async function refreshPublicLibrary(
   input: PublicSourceConfig,
   at = new Date(),
   fetcher = globalThis.fetch,
+  aiEnvironment: AIEnvironment = process.env,
 ) {
+  const ai = configureAI(aiEnvironment, ['byo'], fetcher);
   if (
     input?.version !== 1 ||
     !Array.isArray(input.sections) ||
@@ -55,9 +58,9 @@ export async function refreshPublicLibrary(
     throw new Error('Choose a version 1 public source configuration with 1–50 sections.');
   const urls = new Map<string, number>();
   for (const section of input.sections) {
-    if (section.depth === 'brief')
+    if (section.depth === 'brief' && !ai.status.configured)
       throw new Error(
-        'Public RSS builds do not have an AI provider. Choose title, excerpt or full.',
+        'Public Brief builds need an explicitly enabled BYO model. Set its Actions variables and API-key secret, or choose title, excerpt or full.',
       );
     if (!Array.isArray(section.feeds) || !section.feeds.length || section.feeds.length > 100)
       throw new Error('Each public section needs 1–100 RSS feeds.');
@@ -147,7 +150,11 @@ export async function refreshPublicLibrary(
         id: urls.get(sourceUrl(feed))!,
       }));
     });
-    const service = new BrewService(db, { now: () => at, monotonic: () => performance.now() });
+    const service = new BrewService(
+      db,
+      { now: () => at, monotonic: () => performance.now() },
+      { ai },
+    );
     const existing = db.sqlite.prepare('SELECT id FROM brew_configs ORDER BY id LIMIT 1').get() as
       { id: number } | undefined;
     const config = existing

@@ -3,6 +3,7 @@ import {
   outputHtml,
 } from '../../../packages/core/src/brew-output-content.js';
 import type { BrewIssueDocument } from '../../../packages/core/src/types/outputs.js';
+import { briefHtml } from '../../../packages/core/src/brief-output.js';
 import type { PublishedBrew, PublishOptions } from './model.js';
 
 export interface SiteView {
@@ -127,7 +128,7 @@ export function renderPublicIssue(
           return `<article class="pub-story${index === 0 ? ' pub-first' : ''}" data-read-item="${e(key)}">${image}<div class="pub-story-content">${section.layout === 'headlines' ? '' : source}<h3>${link(e(item.title))}</h3>${section.layout === 'headlines' ? `<p class="pub-headline-source">${e(item.feedTitle)}</p>` : body ? `<div class="pub-body">${webBody(site, body)}</div>` : ''}</div></article>`;
         })
         .join('');
-      return `<section class="pub-section" data-layout="${e(section.layout)}">${sectionHeading}<div class="pub-stories">${articles || '<p>No public stories in this section.</p>'}</div></section>${sectionIndex === 0 ? privateNotice : ''}`;
+      return `<section class="pub-section" data-layout="${e(section.layout)}">${sectionHeading}${briefHtml(section)}<div class="pub-stories">${articles || '<p>No public stories in this section.</p>'}</div></section>${sectionIndex === 0 ? privateNotice : ''}`;
     })
     .join('');
   return frame(

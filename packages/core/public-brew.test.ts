@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { publicBrewSnapshot, publicHttpUrl } from './src/brew-public.js';
 import { renderBrewOutputs, renderBrewAtom } from './src/brew-outputs.js';
+import { makeBrief } from './src/briefs.js';
 import type {
   BrewConfig,
   BrewSnapshot,
@@ -81,6 +82,50 @@ const provenance = {
     [2, { feedId: 2, kind: 'newsletter' as const }],
   ]),
 };
+
+it('removes a whole derived Brief when any supplied source becomes private, including an uncited source', () => {
+  const items = [article(1), article(2, { feedId: 2 })];
+  const rows = items.map((item) => ({
+    ...item,
+    feedId: item.feedId!,
+    author: '',
+    feed: item.feedTitle,
+    folder: '',
+    folderId: null,
+    body: 'Source content.',
+    content: 'Source content.',
+    publishedAt: new Date(item.publishedAt).getTime(),
+    readAt: null,
+  }));
+  const brief = makeBrief(
+    'a'.repeat(64),
+    { provider: 'byo', model: 'test-model' },
+    rows,
+    [{ text: 'Vaultbriefsaffron stays private.', citations: [1] }],
+    '2026-11-29T07:00:00Z',
+  );
+  const sections = [section('mixed', items, { depth: 'brief', brief })];
+  const original = issue(sections);
+  const projected = publicBrewSnapshot(original, config(sections), provenance)!;
+  expect(projected.snapshot.sections[0]?.brief).toBeUndefined();
+  expect(projected.snapshot.sections[0]?.depth).toBe('excerpt');
+  for (const output of Object.values(renderBrewOutputs(projected.snapshot)))
+    expect(output).not.toContain('Vaultbriefsaffron');
+  const publicSources = {
+    feeds: new Map([
+      [1, 'rss' as const],
+      [2, 'rss' as const],
+    ]),
+    articles: new Map([
+      [1, { feedId: 1, kind: 'rss' as const }],
+      [2, { feedId: 2, kind: 'rss' as const }],
+    ]),
+  };
+  const allowed = publicBrewSnapshot(original, config(sections), publicSources)!;
+  expect(allowed.snapshot.sections[0]?.brief).toEqual(brief);
+  expect(renderBrewOutputs(allowed.snapshot).web).toContain('Vaultbriefsaffron');
+  expect(original.sections[0]?.brief).toEqual(brief);
+});
 
 it('requires explicit publication and never mutates the private snapshot', () => {
   const sections = [section('public', [article(1)])],

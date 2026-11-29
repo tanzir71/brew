@@ -118,10 +118,19 @@ export class CloudflareScheduledBrewJobs implements AsyncPort<ScheduledBrewJobsP
       includeContent,
     );
   }
-  async selectedCandidates(job: ScheduledBrewJob, ids: number[], now: number) {
+  async selectedCandidates(
+    job: ScheduledBrewJob,
+    ids: number[],
+    now: number,
+    sectionIndex?: number,
+    includeContent = false,
+  ) {
     if (!ids.length) return [];
-    const result = await this.owned(job, now, scheduledSelectedCandidates(job, ids));
-    return scheduledCandidates(result.results as unknown as ScheduledCandidateRow[], 'newsletter');
+    const result = await this.owned(job, now, scheduledSelectedCandidates(job, ids, sectionIndex));
+    return scheduledCandidates(
+      result.results as unknown as ScheduledCandidateRow[],
+      includeContent ? true : 'newsletter',
+    );
   }
   async freeze(job: ScheduledBrewJob, payload: ScheduledPayload, now: number, until: number) {
     try {

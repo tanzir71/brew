@@ -26,6 +26,7 @@ export interface BrewDeliveryResults {
   webhook: BrewDeliveryResult;
 }
 export interface BrewDeliveryOptions {
+  ai?: import('../ai-config.js').AIConfiguration;
   mail?: OutboundMailPort;
   fetcher?: typeof fetch;
   baseUrl?: string;

@@ -117,7 +117,12 @@ export function cloudflarePollingServices(
       options.regex ?? {
         test: async () => ({ matched: false, timedOut: false, error: 'Regex is unavailable.' }),
       },
-      { fetcher: options.budget.fetch, mail: options.outboundMail, baseUrl: options.outputBaseUrl },
+      {
+        fetcher: options.budget.fetch,
+        mail: options.outboundMail,
+        baseUrl: options.outputBaseUrl,
+        ai: options.ai,
+      },
       () => crypto.randomUUID(),
       {
         remaining: 16,
@@ -125,7 +130,10 @@ export function cloudflarePollingServices(
         configPageSize: 4,
         capturePages: 2,
         reserve: (kind) =>
-          scheduledQueries.reserve(kind === 'job' ? 2 : kind === 'delivery' ? 12 : 3),
+          scheduledQueries.reserve(
+            kind === 'job' ? 2 : kind === 'delivery' ? 12 : options.ai?.status.configured ? 5 : 3,
+          ),
+        canSummarize: () => options.budget.remaining > 0,
         canDeliver: (request) =>
           request.kind !== 'composition' ||
           options.budget.remaining >=

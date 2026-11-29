@@ -88,6 +88,47 @@ export function scheduledCheckpoint(
   until: number,
   skipped = false,
 ): SqlQuery[] {
+  const cleanup: SqlQuery[] = [];
+  if (job.state.phase === 'composition' && state?.phase === 'composition') {
+    if (state.index !== job.state.index) {
+      const sectionId =
+        job.request.kind === 'composition'
+          ? job.request.config.sections[job.state.index]?.id
+          : undefined;
+      const completed = state.sections.find((section) => section.id === sectionId);
+      const retained = completed?.depth === 'brief' ? completed.items.map((item) => item.id) : [];
+      cleanup.push(
+        retained.length
+          ? {
+              sql: 'DELETE FROM brew_schedule_candidates WHERE job_id=? AND section_index=? AND article_id NOT IN (SELECT value FROM json_each(?))',
+              values: [job.id, job.state.index, JSON.stringify(retained)],
+            }
+          : {
+              sql: 'DELETE FROM brew_schedule_candidates WHERE job_id=? AND section_index=?',
+              values: [job.id, job.state.index],
+            },
+      );
+    } else if (
+      job.state.briefIndex !== undefined &&
+      state.briefIndex !== undefined &&
+      state.briefIndex > job.state.briefIndex &&
+      job.request.kind === 'composition'
+    ) {
+      const ids = state.sections
+        .slice(job.state.briefIndex, state.briefIndex)
+        .map((section) =>
+          job.request.kind === 'composition'
+            ? job.request.config.sections.findIndex((value) => value.id === section.id)
+            : -1,
+        )
+        .filter((index) => index >= 0);
+      if (ids.length)
+        cleanup.push({
+          sql: 'DELETE FROM brew_schedule_candidates WHERE job_id=? AND section_index IN (SELECT value FROM json_each(?))',
+          values: [job.id, JSON.stringify(ids)],
+        });
+    }
+  }
   return [
     scheduleFence(job, now),
     ...(skipped
@@ -99,16 +140,7 @@ export function scheduledCheckpoint(
         ]
       : []),
     scheduledStateWrite(job, state, until),
-    ...(job.state.phase === 'composition' &&
-    state?.phase === 'composition' &&
-    state.index !== job.state.index
-      ? [
-          {
-            sql: 'DELETE FROM brew_schedule_candidates WHERE job_id=? AND section_index=?',
-            values: [job.id, job.state.index],
-          },
-        ]
-      : []),
+    ...cleanup,
     clearScheduleFence,
   ];
 }

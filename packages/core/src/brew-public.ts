@@ -1,4 +1,5 @@
 import type { BrewConfig, BrewSnapshot, BrewSnapshotItem } from './types/brew.js';
+import { briefForSection } from './briefs.js';
 import { outputHtml } from './brew-output-content.js';
 
 export interface PublicBrewProvenance {
@@ -144,13 +145,15 @@ export function publicBrewSnapshot(
       omitted++;
       return [];
     }
+    const brief = briefForSection({ ...section, items });
     return [
       {
         id: section.id,
         kind: section.kind,
         title: section.title,
         layout: section.layout,
-        depth: section.depth,
+        depth: section.depth === 'brief' && !brief ? 'excerpt' : section.depth,
+        ...(brief ? { brief } : {}),
         images: section.images,
         maxItems: section.maxItems,
         onlyUnread: false,

@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import type { Page } from '@playwright/test';
 import type { ClockPort } from '../../packages/core/src/ports';
 import { openDatabase } from '../../targets/node/src/db/database';
-import { createApp } from '../../targets/node/src/app';
+import { createApp, nodeServices } from '../../targets/node/src/app';
+import type { AIEnvironment } from '../../packages/core/src/ai-config';
 import { NewsletterService } from '../../targets/node/src/services/newsletter-service';
 import { NewsletterLibrary } from '../../targets/node/src/services/newsletter-library';
 import { BrewService } from '../../targets/node/src/services/brew-service';
@@ -21,6 +22,7 @@ export async function newslettersFixture(
     calm?: boolean;
     clock?: ClockPort;
     fetcher?: typeof fetch;
+    ai?: AIEnvironment;
   } = {},
 ) {
   process.env.NODE_ENV = 'test';
@@ -32,6 +34,7 @@ export async function newslettersFixture(
   const app = await createApp({
     database,
     clock,
+    ai: options.ai,
     inbound:
       options.configured === false
         ? null
@@ -48,7 +51,7 @@ export async function newslettersFixture(
           ? new Response(new Uint8Array(bytes), { headers: { 'content-type': 'image/png' } })
           : new Response('', { status: 404 })),
   });
-  const brews = new BrewService(database, clock);
+  const brews = new BrewService(database, clock, { ai: nodeServices(app).ai });
   const morning = brews.createComposition({
     name: 'Morning',
     enabled: true,

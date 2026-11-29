@@ -1,7 +1,4 @@
-import {
-  renderBrewJson,
-  renderBrewMarkdownParts,
-} from '../../core/src/brew-outputs.js';
+import { renderBrewJson, renderBrewMarkdownParts } from '../../core/src/brew-outputs.js';
 import {
   upgradeLegacyDraft,
   scheduleCron,
@@ -33,12 +30,10 @@ import {
   type BrewRuleLogRow,
 } from './brew-queries.js';
 import type { AsyncSqlStorage } from './async-storage.js';
+import { briefCache } from '../../core/src/briefs.js';
+import type { BriefCacheRow } from '../../core/src/types/brief.js';
 import { libraryRevision } from './async-storage.js';
-import {
-  scheduledConfig,
-  scheduleFence,
-  clearScheduleFence,
-} from './brew-scheduled-queries.js';
+import { scheduledConfig, scheduleFence, clearScheduleFence } from './brew-scheduled-queries.js';
 import type {
   ScheduledBrewJob,
   ScheduledPayload,
@@ -62,7 +57,11 @@ export class SqlBrewStorage<Statement> implements AsyncBrewStoragePort {
     private timezone = 'UTC',
   ) {}
   /** Bounded archive maintenance; legacy one-pass schedulers can request a config snapshot. */
-  static async scheduled<Statement>(storage: AsyncSqlStorage<Statement>, now: Date, captureConfigurations = true) {
+  static async scheduled<Statement>(
+    storage: AsyncSqlStorage<Statement>,
+    now: Date,
+    captureConfigurations = true,
+  ) {
     const before = now.getTime() - BREW_RETENTION_DAYS * 86_400_000;
     if (!Number.isFinite(before)) throw new Error('Invalid Brew maintenance time.');
     const reads = await storage.batch([
@@ -178,6 +177,14 @@ export class SqlBrewStorage<Statement> implements AsyncBrewStoragePort {
   async save(configId: number, payload: Payload) {
     return (await this.freeze(configId, payload))!;
   }
+  briefs(ids: string[]): Promise<BriefCacheRow[]> {
+    if (!ids.length) return Promise.resolve([]);
+    return this.storage.all<BriefCacheRow>(
+      `SELECT id,provider,model,content_md AS contentMd,citations_json AS citationsJson,created_at AS createdAt
+      FROM briefs WHERE id IN (SELECT value FROM json_each(?))`,
+      [JSON.stringify(ids)],
+    );
+  }
   async saveScheduled(configId: number, payload: Payload, receipt: { key: string; value: string }) {
     return this.freeze(configId, payload, receipt);
   }
@@ -243,6 +250,22 @@ export class SqlBrewStorage<Statement> implements AsyncBrewStoragePort {
           [before, after, renderBrewJson(template), configId, counter, ...guardValues],
         ),
       );
+      const cached = template.sections.flatMap((section) =>
+        section.brief ? [{ section: section.id, ...briefCache(section.brief) }] : [],
+      );
+      if (cached.length)
+        statements.push(
+          this.storage.statement(
+            `INSERT INTO briefs(id,brew_id,section_id,provider,model,content_md,citations_json,created_at)
+        SELECT json_extract(value,'$.id'),(SELECT id FROM brews WHERE brew_config_id=? AND issue_number=${number}),
+          json_extract(value,'$.section'),json_extract(value,'$.provider'),json_extract(value,'$.model'),
+          json_extract(value,'$.contentMd'),json_extract(value,'$.citationsJson'),json_extract(value,'$.createdAt')
+        FROM json_each(?) WHERE ${guard}
+        ON CONFLICT(id) DO UPDATE SET brew_id=excluded.brew_id,section_id=excluded.section_id,
+          provider=excluded.provider,model=excluded.model,content_md=excluded.content_md,citations_json=excluded.citations_json,created_at=excluded.created_at`,
+            [configId, counter, JSON.stringify(cached), ...guardValues],
+          ),
+        );
     }
     if (work) {
       if (work.job.request.kind === 'composition')

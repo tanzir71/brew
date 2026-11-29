@@ -271,7 +271,7 @@ try {
       assert.equal(inspected.manifest.source, 'cloudflare');
       assert.equal(inspected.manifest.version, 2);
       assert(inspected.manifest.clientState);
-      assert.equal(inspected.manifest.migrations.length, 21);
+      assert.equal(inspected.manifest.migrations.length, 22);
       const articles = inspected.rows.tables.find((table) => table.name === 'articles');
       assert.equal(articles.rows[0][articles.columns.indexOf('title')], 'Previous letter');
       const open = page.getByRole('button', { name: 'Import', exact: true });

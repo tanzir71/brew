@@ -4,6 +4,7 @@ import { escapeOutputHtml as escapeHtml } from './brew-output-content.js';
 export { previewOutputs, escapeHtml };
 import { validateComposition } from './composition-model.js';
 import { nextBrewAt } from './brew-schedule.js';
+import type { BriefService } from './brief-service.js';
 import {
   sectionActive,
   sectionSourceQuery,
@@ -33,8 +34,15 @@ export class CompositionPreview {
     private storage: BrewPreviewStoragePort,
     private clock: ClockPort,
     private regex: RegexPort,
+    private briefs?: BriefService,
   ) {}
-  async build(draft: BrewConfigDraft, configId = 0, at?: Date): Promise<BrewPreview> {
+  async build(
+    draft: BrewConfigDraft,
+    configId = 0,
+    at?: Date,
+    generateBriefs = false,
+    shouldGenerate?: (snapshot: BrewSnapshot) => boolean,
+  ): Promise<BrewPreview> {
     validateComposition(draft);
     // A caller can keep editing while an asynchronous section filter is running.
     draft = structuredClone(draft);
@@ -44,6 +52,7 @@ export class CompositionPreview {
     if (!Number.isFinite(when.getTime())) throw new Error('Choose a valid preview time.');
     const warnings: string[] = [];
     const sections: BrewSnapshotSection[] = [];
+    const completedSections: Array<Awaited<ReturnType<typeof finishCompositionSection>>> = [];
     for (const section of draft.sections) {
       if (!sectionActive(section, when, draft.timezone)) continue;
       const unique = new Map<number, BrewCandidate>();
@@ -63,7 +72,7 @@ export class CompositionPreview {
           for (const row of rows) if (row.publishedAt <= when.getTime()) unique.set(row.id, row);
         }
       const completed = await finishCompositionSection(section, [...unique.values()], this.regex);
-      warnings.push(...completed.warnings);
+      completedSections.push(completed);
       sections.push(completed.section);
     }
     const snapshot: BrewSnapshot = {
@@ -77,6 +86,20 @@ export class CompositionPreview {
       sections,
       scrollPosition: 0,
     };
+    const infer = generateBriefs && (shouldGenerate?.(snapshot) ?? true);
+    for (const [index, completed] of completedSections.entries()) {
+      const resolved = this.briefs
+        ? await this.briefs.resolve(completed.section, completed.selected, infer)
+        : completed.section;
+      snapshot.sections[index] = resolved;
+      warnings.push(
+        ...(resolved.brief
+          ? []
+          : resolved.briefStatus
+            ? [`${resolved.title}: ${resolved.briefStatus.message}`]
+            : completed.warnings),
+      );
+    }
     return { snapshot, outputs: previewOutputs(snapshot), warnings: [...new Set(warnings)] };
   }
 }

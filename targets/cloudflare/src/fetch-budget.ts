@@ -27,6 +27,11 @@ export class CloudflareFetchBudget {
   get remaining() {
     return this.limit - this.count;
   }
+  /** Workers AI binding calls share the same invocation subrequest allowance. */
+  reserve() {
+    if (!this.remaining) throw new FetchBudgetExceeded();
+    this.count++;
+  }
   readonly fetch: typeof fetch = async (input, init) => {
     let request: Request;
     try {
@@ -43,8 +48,7 @@ export class CloudflareFetchBudget {
     for (let redirects = 0; ; redirects++) {
       const url = new URL(request.url);
       validateDestination(url);
-      if (!this.remaining) throw new FetchBudgetExceeded();
-      this.count++;
+      this.reserve();
       let response: Response;
       try {
         // Native global fetch must not receive this budget as its `this`.

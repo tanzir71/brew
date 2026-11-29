@@ -93,10 +93,22 @@ export function scheduledCandidatePage(
     values: [job.id, job.state.index, after, limit],
   };
 }
-export function scheduledSelectedCandidates(job: ScheduledBrewJob, ids: number[]): SqlQuery {
+export function scheduledSelectedCandidates(
+  job: ScheduledBrewJob,
+  ids: number[],
+  sectionIndex?: number,
+): SqlQuery {
   if (job.state.phase !== 'composition') throw new Error('Invalid source snapshot.');
+  const index = sectionIndex ?? job.state.index;
+  if (
+    !Number.isSafeInteger(index) ||
+    index < 0 ||
+    job.request.kind !== 'composition' ||
+    index >= job.request.config.sections.length
+  )
+    throw new Error('Invalid captured section.');
   return {
     sql: 'SELECT format,snapshot_json FROM brew_schedule_candidates WHERE job_id=? AND section_index=? AND article_id IN (SELECT value FROM json_each(?))',
-    values: [job.id, job.state.index, JSON.stringify(ids)],
+    values: [job.id, index, JSON.stringify(ids)],
   };
 }

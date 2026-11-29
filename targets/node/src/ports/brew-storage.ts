@@ -8,6 +8,8 @@ import {
   type BrewCandidateRow,
 } from '../../../../packages/db/src/brew-queries.js';
 import { renderBrewJson, renderBrewMarkdown } from '../../../../packages/core/src/brew-outputs.js';
+import { briefCache } from '../../../../packages/core/src/briefs.js';
+import type { BriefCacheRow } from '../../../../packages/core/src/types/brief.js';
 import { desc, eq } from 'drizzle-orm';
 import type {
   BrewConfig,
@@ -127,9 +129,37 @@ export class NodeBrewStorage implements BrewStoragePort {
           .set({ renderedMd: renderBrewMarkdown(snapshot), renderedJson: renderBrewJson(snapshot) })
           .where(eq(brews.id, row.id))
           .run();
+        const saveBrief = this.database.sqlite
+          .prepare(`INSERT INTO briefs(id,brew_id,section_id,provider,model,content_md,citations_json,created_at)
+          VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET brew_id=excluded.brew_id,section_id=excluded.section_id,
+          provider=excluded.provider,model=excluded.model,content_md=excluded.content_md,citations_json=excluded.citations_json,created_at=excluded.created_at`);
+        for (const section of snapshot.sections)
+          if (section.brief) {
+            const cached = briefCache(section.brief);
+            saveBrief.run(
+              cached.id,
+              row.id,
+              section.id,
+              cached.provider,
+              cached.model,
+              cached.contentMd,
+              cached.citationsJson,
+              cached.createdAt,
+            );
+          }
       }
       return row.id;
     })();
+  }
+
+  briefs(ids: string[]): BriefCacheRow[] {
+    if (!ids.length) return [];
+    return this.database.sqlite
+      .prepare(
+        `SELECT id,provider,model,content_md AS contentMd,citations_json AS citationsJson,created_at AS createdAt
+      FROM briefs WHERE id IN (SELECT value FROM json_each(?))`,
+      )
+      .all(JSON.stringify(ids)) as BriefCacheRow[];
   }
 
   prune(configId: number, keep: number): void {

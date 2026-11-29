@@ -80,16 +80,24 @@ async function localResponse(event) {
     : new Uint8Array(await request.arrayBuffer());
   return new Promise((resolve) => {
     const channel = new MessageChannel();
-    const timer = setTimeout(
-      () => finish(Response.json({ error: 'The local library did not respond.' }, { status: 504 })),
-      30000,
-    );
+    // A composition may contain several individually bounded model requests. Keep the
+    // existing idle limit, but accept liveness only from this request's owner port.
+    const generating =
+      request.method === 'POST' && /^\/api\/brew-configs\/\d+\/generate$/.test(url.pathname);
+    const expired = () =>
+      finish(Response.json({ error: 'The local library did not respond.' }, { status: 504 }));
+    let timer = setTimeout(expired, 30000);
     function finish(response) {
       clearTimeout(timer);
       channel.port1.close();
       resolve(response);
     }
     channel.port1.onmessage = ({ data }) => {
+      if (generating && data.kind === 'brew-api-pending') {
+        clearTimeout(timer);
+        timer = setTimeout(expired, 30000);
+        return;
+      }
       if (!data.ok)
         return finish(
           Response.json(

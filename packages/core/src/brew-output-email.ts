@@ -1,4 +1,5 @@
 import { parseHTML } from 'linkedom';
+import { briefHtml } from './brief-output.js';
 import { outputColors } from './output-colors.generated.js';
 import { escapeOutputHtml as escapeHtml } from './brew-output-content.js';
 import type { BrewIssueDocument } from './types/outputs.js';
@@ -33,6 +34,15 @@ function emailBody(html: string): string {
     }
     if (tag === 'td' || tag === 'th')
       style.push('padding:8px;vertical-align:top;overflow-wrap:anywhere');
+    if (element.classList.contains('brew-brief-output'))
+      style.push(
+        `padding:20px;margin:0 0 16px;border:1px solid ${light['border/default']};border-radius:12px;background-color:${light['bg/canvas']}`,
+      );
+    if (element.parentElement?.classList.contains('brew-brief-output')) {
+      if (tag === 'h3') style.push('margin:0 0 12px;font:500 13px/16px Arial,sans-serif');
+      if (tag === 'p') style.push('margin:0 0 12px;font:17px/31px Georgia,serif');
+      if (tag === 'ul') style.push('margin:0;padding-left:20px;font:12px/24px Arial,sans-serif');
+    }
     (element as HTMLElement).style.cssText = style.join(';');
     if (
       [
@@ -65,9 +75,10 @@ export function emailDocument(issue: BrewIssueDocument, date: string): string {
         return row(title, `padding-top:28px;border-top:1px solid ${light['border/default']}`);
       if (section.kind === 'note')
         return row(title + emailBody(section.noteHtml ?? ''), 'padding-top:28px');
-      const brief =
-        section.depth === 'brief'
-          ? '<p style="margin:0 0 16px;font-style:normal">Brief needs a configured AI provider. Source articles:</p>'
+      const brief = section.brief
+        ? emailBody(briefHtml(section))
+        : section.depth === 'brief'
+          ? `<p style="margin:0 0 16px;font-style:normal">${escapeHtml(section.briefNotice ?? 'Brief needs a configured AI provider. Source articles:')}</p>`
           : '';
       const stories = section.items
         .map((item) => {

@@ -150,9 +150,20 @@ export class NodeScheduledBrewJobs implements ScheduledBrewJobsPort {
   ) {
     return this.readCandidates(job, scheduledCandidatePage(job, after, limit), includeContent, now);
   }
-  selectedCandidates(job: ScheduledBrewJob, ids: number[], now: number) {
+  selectedCandidates(
+    job: ScheduledBrewJob,
+    ids: number[],
+    now: number,
+    sectionIndex?: number,
+    includeContent = false,
+  ) {
     return ids.length
-      ? this.readCandidates(job, scheduledSelectedCandidates(job, ids), 'newsletter', now)
+      ? this.readCandidates(
+          job,
+          scheduledSelectedCandidates(job, ids, sectionIndex),
+          includeContent ? true : 'newsletter',
+          now,
+        )
       : [];
   }
   freeze(job: ScheduledBrewJob, payload: ScheduledPayload, now: number, until: number) {

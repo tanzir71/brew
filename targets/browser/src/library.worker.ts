@@ -7,6 +7,7 @@ import type { LibraryOperation, WorkerReply, WorkerRequest } from './library-pro
 import type { AIConfiguration } from '../../../packages/core/src/ai-config.js';
 import type { AIResult, AIStatus } from '../../../packages/core/src/types/ai.js';
 import { AIError } from '../../../packages/core/src/types/ai.js';
+import { aiEndpoint } from '../../../packages/core/src/ai-provider.js';
 
 let nextId = 0;
 const pending = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>();
@@ -114,6 +115,11 @@ self.onmessage = ({
               },
               get model() {
                 return ai.status.model ?? '';
+              },
+              get cacheIdentity() {
+                return ai.status.provider === 'byo' && ai.status.endpoint
+                  ? aiEndpoint(ai.status.endpoint, '/chat/completions')
+                  : undefined;
               },
               generate: async ({ signal, ...input }) => {
                 if (signal?.aborted) throw new Error('Model request cancelled.');

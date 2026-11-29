@@ -23,6 +23,7 @@ import {
 import { matchingContexts } from './rule-matching.js';
 import { BrewDeliveryRunner } from './brew-delivery.js';
 import { capturedScheduleRequests, type ScheduledCapture } from './brew-scheduled-capture.js';
+import { BriefService } from './brief-service.js';
 
 export const SCHEDULE_LEASE_MS = 16 * 60_000;
 export type ScheduledPayload = Parameters<BrewStoragePort['save']>[1];
@@ -44,6 +45,8 @@ export type ScheduledBrewState =
   | { phase: 'legacy'; index: number; sections: LegacySection[] }
   | {
       phase: 'composition';
+      briefIndex?: number;
+      briefAttempted?: string;
       index: number;
       source: number;
       selection: ScheduledSelection;
@@ -109,7 +112,13 @@ export interface ScheduledBrewJobsPort {
     includeContent: boolean,
     now: number,
   ): BrewCandidate[];
-  selectedCandidates(job: ScheduledBrewJob, ids: number[], now: number): BrewCandidate[];
+  selectedCandidates(
+    job: ScheduledBrewJob,
+    ids: number[],
+    now: number,
+    sectionIndex?: number,
+    includeContent?: boolean,
+  ): BrewCandidate[];
   /** Freeze, receipt and the delivery cursor commit together; null cancels a claimed minute. */
   freeze(
     job: ScheduledBrewJob,
@@ -128,6 +137,7 @@ export interface ScheduledBrewJobsPort {
   release(id: string, runner: string): void;
 }
 export interface ScheduledWorkBudget {
+  canSummarize?: () => boolean;
   remaining: number;
   reserve?: (kind: 'capture' | 'job' | 'build' | 'delivery') => (() => void) | null;
   canDeliver?: (request: ScheduledBrewRequest) => boolean;
@@ -293,6 +303,58 @@ export class ScheduledBrewProcessor {
       throw new Error('Invalid scheduled composition.');
     const config = request.config,
       section = config.sections[state.index];
+    if (state.briefIndex !== undefined) {
+      const index = state.sections.findIndex(
+        (value, position) =>
+          position >= state.briefIndex! && value.depth === 'brief' && value.items.length > 0,
+      );
+      if (index < 0)
+        return this.freeze(job, {
+          version: 2,
+          issueNumber: 0,
+          configName: config.name,
+          generatedAt: request.receipt.value,
+          timezone: config.timezone,
+          sections: state.sections,
+        });
+      const snapshotSection = state.sections[index]!;
+      const sourceIndex = config.sections.findIndex((value) => value.id === snapshotSection.id);
+      const rows = await this.jobs.selectedCandidates(
+        job,
+        snapshotSection.items.map((item) => item.id),
+        this.clock.now().getTime(),
+        sourceIndex,
+        true,
+      );
+      const byId = new Map(rows.map((row) => [row.id, row]));
+      const selected = snapshotSection.items.map((item) => {
+        const row = byId.get(item.id);
+        if (!row) throw new Error('A captured Brief source is unavailable.');
+        return row;
+      });
+      const resolved = await new BriefService(
+        this.storage,
+        this.clock,
+        this.delivery.ai,
+        async (id) => {
+          if (state.briefAttempted) return 'interrupted';
+          if (this.budget.canSummarize?.() === false) return 'wait';
+          await this.save(job, { ...state, briefAttempted: id });
+          return 'start';
+        },
+        state.sections.flatMap((section) => (section.brief ? [section.brief] : [])),
+      ).resolve(snapshotSection, selected, true);
+      if (resolved.briefStatus?.state === 'pending') return false;
+      const sections = [...state.sections];
+      sections[index] = resolved;
+      await this.save(job, {
+        ...state,
+        sections,
+        briefIndex: index + 1,
+        briefAttempted: undefined,
+      });
+      return false;
+    }
     if (!section) {
       const count = new Set(
         state.sections.flatMap((value) =>
@@ -302,6 +364,13 @@ export class ScheduledBrewProcessor {
       if (count < (config.schedule.skipIfFewerThan ?? 0)) {
         await this.save(job, null, true);
         return true;
+      }
+      if (
+        this.delivery.ai?.status.configured &&
+        state.sections.some((value) => value.depth === 'brief' && value.items.length > 0)
+      ) {
+        await this.save(job, { ...state, briefIndex: 0 });
+        return false;
       }
       return this.freeze(job, {
         version: 2,

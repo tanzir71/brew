@@ -122,7 +122,16 @@ export function createCloudflareWorker<E extends CloudflareWorkerEnv = Cloudflar
     const ai = configureAI(env, ['byo', 'workers-ai'], network.fetch, (provider, model) => {
       if (provider !== 'workers-ai' || !env.AI)
         throw new AIError('configuration', 'Add a Workers AI binding named AI and redeploy.');
-      return new WorkersAIPort(env.AI, model);
+      const binding = env.AI;
+      return new WorkersAIPort(
+        {
+          run: (model, input) => {
+            network.reserve();
+            return binding.run(model, input);
+          },
+        },
+        model,
+      );
     });
     if (initialize) {
       await upgradeLegacyCompositions(storage);
@@ -136,6 +145,7 @@ export function createCloudflareWorker<E extends CloudflareWorkerEnv = Cloudflar
       regex: options.regex ?? cloudflareRegex,
       outputBaseUrl: base,
       outboundMail,
+      ai,
       brewStorage:
         initialize === 'scheduled'
           ? await CloudflareBrewStorage.scheduled(storage, clock.now(), false)

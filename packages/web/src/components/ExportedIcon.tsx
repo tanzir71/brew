@@ -1,4 +1,7 @@
 const exports = {
+  briefSparkle: { src: '/figma/brief/5ea39.svg', width: 16, height: 16 },
+  briefClose: { src: '/figma/brief/871a1.svg', width: 16, height: 16 },
+  briefMail: { src: '/figma/brief/79e7a.svg', width: 14, height: 14 },
   folder: { src: '/figma/components/82232.svg', width: 14, height: 14 },
   search: { src: '/figma/components/872aa.svg', width: 16, height: 16 },
   lock: { src: '/figma/components/291ba.svg', width: 11, height: 11 },

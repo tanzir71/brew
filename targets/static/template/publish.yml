@@ -13,6 +13,12 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      BREW_AI_ENABLED: ${{ vars.BREW_AI_ENABLED || '0' }}
+      BREW_AI_PROVIDER: byo
+      BREW_AI_MODEL: ${{ vars.BREW_AI_MODEL }}
+      BREW_AI_ENDPOINT: ${{ vars.BREW_AI_ENDPOINT }}
+      BREW_AI_API_KEY: ${{ secrets.BREW_AI_API_KEY }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:

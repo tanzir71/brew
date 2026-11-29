@@ -92,6 +92,7 @@ export function nodeApiServices(
     articles: new ArticleService(database, fetcher, now),
     reader: new ReaderService(database, now),
     brews: new BrewService(database, options.clock, {
+      ai,
       mail: options.outboundMail,
       fetcher,
       baseUrl: options.publicUrl,

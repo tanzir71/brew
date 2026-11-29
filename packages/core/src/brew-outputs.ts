@@ -1,4 +1,6 @@
 import { brewIssuePath } from './brew-output-paths.js';
+import { briefForSection } from './briefs.js';
+import { briefHtml, briefText } from './brief-output.js';
 import { outputColors } from './output-colors.generated.js';
 import {
   cleanOutputText as cleanText,
@@ -45,6 +47,7 @@ function documentFor(
     sections: snapshot.sections.map((section) => {
       const htmlOptions = { baseUrl, local, images: section.images, imageUrl: options.imageUrl };
       const showBody = section.depth !== 'title' && section.depth !== 'brief';
+      const brief = briefForSection(section);
       return {
         id: cleanText(section.id),
         kind: section.kind,
@@ -52,6 +55,18 @@ function documentFor(
         layout: section.layout,
         depth: section.depth,
         images: section.images,
+        ...(brief
+          ? { brief }
+          : section.depth === 'brief'
+            ? {
+                briefNotice:
+                  section.briefStatus?.state === 'failed'
+                    ? 'A Brief was unavailable for this issue. Source articles:'
+                    : section.briefStatus?.state === 'pending'
+                      ? 'Make an issue to generate this Brief. Source articles:'
+                      : briefWarning,
+              }
+            : {}),
         ...(section.kind === 'note' ? { noteHtml: outputHtml(section.noteHtml, htmlOptions) } : {}),
         items:
           section.kind !== 'items'
@@ -99,7 +114,7 @@ function fragment(issue: BrewIssueDocument): string {
           return `<article data-layout="${section.layout}"${index === 0 ? ' data-first="true"' : ''}>${picture}<p class="source">${escapeHtml(item.feedTitle)} · ${item.readTimeMinutes} min</p><h3>${title}</h3>${body ?? ''}</article>`;
         })
         .join('');
-      return `<section>${title}${section.depth === 'brief' ? `<p>${briefWarning}</p>` : ''}<div class="layout-${section.layout}">${stories || `<p>${emptySection}</p>`}</div></section>`;
+      return `<section>${title}${section.brief ? briefHtml(section) : section.depth === 'brief' ? `<p>${escapeHtml(section.briefNotice ?? briefWarning)}</p>` : ''}<div class="layout-${section.layout}">${stories || `<p>${emptySection}</p>`}</div></section>`;
     })
     .join('');
   return `<p class="date">${escapeHtml(dateLabel(issue))} · No. ${issue.issueNumber}</p><h1>${escapeHtml(issue.configName)}</h1>${sections}`;
@@ -109,7 +124,7 @@ function webDocument(issue: BrewIssueDocument): string {
   const { light, dark } = outputColors;
   const theme = (palette: typeof light | typeof dark) =>
     `--ink:${palette['text/primary']};--surface:${palette['bg/surface']};--soft:${palette['text/soft']};--border:${palette['border/default']}`;
-  const style = `:root{color-scheme:light dark;${theme(light)}}@media(prefers-color-scheme:dark){:root{${theme(dark)}}}*{box-sizing:border-box;font-style:normal!important}body{margin:0;color:var(--ink);background:var(--surface);font:15px/1.6 Arial,sans-serif}main{max-width:752px;margin:auto;padding:36px}h1,h2,h3{font-family:Georgia,serif;font-weight:500;line-height:1.2}h1{font-size:44px}h2{margin-top:28px}a{color:inherit;overflow-wrap:anywhere}img{display:block;max-width:100%;height:auto}article{min-width:0;padding:16px 0;border-bottom:1px solid var(--border)}pre{white-space:pre-wrap;overflow-wrap:anywhere}table{max-width:100%;table-layout:fixed;overflow-wrap:anywhere}.source,.date{font-size:12px;color:var(--soft)}.layout-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.layout-grid article{border:1px solid var(--border);border-radius:12px;padding:18px}.layout-magazine article{display:flow-root}.layout-magazine article>img{float:right;width:120px;margin:0 0 12px 20px}.layout-headlines article>p,.layout-headlines img{display:none}.layout-headlines article{padding:12px 0}.layout-lead article[data-first] h3{font-size:30px}@media(max-width:520px){main{padding:20px}.layout-grid{grid-template-columns:1fr}h1{font-size:36px}}`;
+  const style = `:root{color-scheme:light dark;${theme(light)}}@media(prefers-color-scheme:dark){:root{${theme(dark)}}}*{box-sizing:border-box;font-style:normal!important}body{margin:0;color:var(--ink);background:var(--surface);font:15px/1.6 Arial,sans-serif}main{max-width:752px;margin:auto;padding:36px}h1,h2,h3{font-family:Georgia,serif;font-weight:500;line-height:1.2}h1{font-size:44px}h2{margin-top:28px}a{color:inherit;overflow-wrap:anywhere}img{display:block;max-width:100%;height:auto}article{min-width:0;padding:16px 0;border-bottom:1px solid var(--border)}pre{white-space:pre-wrap;overflow-wrap:anywhere}table{max-width:100%;table-layout:fixed;overflow-wrap:anywhere}.source,.date{font-size:12px;color:var(--soft)}.brew-brief-output{padding:20px;margin-bottom:16px;border:1px solid var(--border);border-radius:12px}.brew-brief-output h3{margin:0 0 12px;font:500 13px/16px Arial,sans-serif}.brew-brief-output p{margin:0 0 12px;font:17px/31px Georgia,serif;color:var(--soft)}.brew-brief-output ul{margin:0;padding-left:20px;font:12px/24px Arial,sans-serif}.brew-brief-output a{display:inline-block;min-height:24px}.layout-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.layout-grid article{border:1px solid var(--border);border-radius:12px;padding:18px}.layout-magazine article{display:flow-root}.layout-magazine article>img{float:right;width:120px;margin:0 0 12px 20px}.layout-headlines article>p,.layout-headlines img{display:none}.layout-headlines article{padding:12px 0}.layout-lead article[data-first] h3{font-size:30px}@media(max-width:520px){main{padding:20px}.layout-grid{grid-template-columns:1fr}h1{font-size:36px}}`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><title>${escapeHtml(issue.configName)} · No. ${issue.issueNumber}</title><style>${style}</style></head><body><main>${fragment(issue)}</main></body></html>`;
 }
 
@@ -123,7 +138,8 @@ function textDocumentParts(issue: BrewIssueDocument, markdown: boolean): [string
     parts.push(title(section.title, 2));
     if (section.kind === 'note') parts.push(outputBodyText(section.noteHtml ?? '', markdown));
     if (section.kind !== 'items') continue;
-    if (section.depth === 'brief') parts.push(briefWarning);
+    if (section.brief) parts.push(briefText(section, markdown));
+    else if (section.depth === 'brief') parts.push(section.briefNotice ?? briefWarning);
     for (const item of section.items) {
       const label = markdown ? escapeMarkdown(item.title) : item.title.replace(/\s+/g, ' ');
       parts.push(

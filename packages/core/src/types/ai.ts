@@ -14,6 +14,8 @@ export interface AIResult {
 export interface AIPort {
   readonly provider: AIProvider;
   readonly model: string;
+  /** Non-secret destination identity used to keep cached responses on the chosen provider. */
+  readonly cacheIdentity?: string;
   generate(request: AIRequest): Promise<AIResult>;
 }
 export interface AIStatus {

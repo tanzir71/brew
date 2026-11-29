@@ -5,6 +5,7 @@ import { Button, Avatar, SegmentedControl } from '../components/controls';
 import { Badge } from '../components/Badge';
 import { Icon } from '../components/Icon';
 import { composeJson } from './useComposeDraft';
+import { BriefCard } from './BriefCard';
 
 export function ComposePreview({
   draft,
@@ -226,10 +227,7 @@ function PreviewSection({
       ) : (
         <>
           {section.depth === 'brief' && (
-            <p className="compose-brief-gate">
-              <Badge tone="locked">Set up AI</Badge>
-              <a href="/settings/runs#setup-ai">Configure Briefs</a>
-            </p>
+            <BriefCard key={section.brief?.id ?? section.id} section={section} />
           )}
           <div className={`compose-paper-items compose-paper-items--${section.layout}`}>
             {section.items.map((item, index) => {
@@ -237,6 +235,7 @@ function PreviewSection({
               return (
                 <article
                   key={item.id}
+                  id={`compose-story-${section.id}-${item.id}`}
                   className={lead ? 'compose-preview-lead' : 'compose-preview-story'}
                 >
                   {lead && section.images && item.imageUrl && (

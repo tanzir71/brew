@@ -43,8 +43,14 @@ export async function connectBrowserHttp(library: BrowserLibrary, base: URL) {
       return;
     }
     if (event.data?.kind !== 'brew-api' || event.data.key !== key) return;
+    const input = event.data.request;
+    const generating =
+      input.method === 'POST' &&
+      /^\/api\/brew-configs\/\d+\/generate$/.test(new URL(input.url).pathname);
+    const pending = generating
+      ? window.setInterval(() => port.postMessage({ kind: 'brew-api-pending' }), 10_000)
+      : undefined;
     try {
-      const input = event.data.request;
       const response = await library.fetch(input.url, {
         method: input.method,
         headers: input.headers,
@@ -69,6 +75,7 @@ export async function connectBrowserHttp(library: BrowserLibrary, base: URL) {
         error: error instanceof Error ? error.message : 'The local library could not respond.',
       });
     } finally {
+      if (pending !== undefined) window.clearInterval(pending);
       port.close();
     }
   };
