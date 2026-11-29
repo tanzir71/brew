@@ -10,5 +10,6 @@
     "@brew/core": "0.1.0",
     "better-sqlite3": "12.11.1",
     "pagefind": "1.6.0"
-  }
+  },
+  "license": "MIT"
 }

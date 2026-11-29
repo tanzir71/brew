@@ -1,6 +1,12 @@
 import { payloadManifest } from '../dist/files.js';
 import { fileURLToPath, URL } from 'node:url';
-import { stat } from 'node:fs/promises';
+import { stat, readFile } from 'node:fs/promises';
+const metadata = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+if (
+  metadata.license !== 'MIT' ||
+  !(await readFile(new URL('../LICENSE', import.meta.url), 'utf8')).startsWith('MIT License')
+)
+  throw new Error('The published package must include its MIT license.');
 await payloadManifest(fileURLToPath(new URL('../payload/', import.meta.url)));
 for (const name of [
   'static/publish.mjs',

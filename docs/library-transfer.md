@@ -34,11 +34,11 @@ works with both OPFS and IndexedDB, including a browser-storage ↔ Node round t
 Other unavailable modes keep their controls disabled. OPML moves RSS subscriptions and folders, rather than the
 entire private library.
 
-The published `brew-reader@0.1.1` package retains its original verified payload.
-This transfer checkpoint requires a current source checkout. Format-two files
-require a current-source receiving instance; older published packages retain
-their supported file formats. For Cloudflare, use the source checkout or the
-repository's Deploy to Cloudflare button.
+Use `brew-reader@0.1.3` or later, or a current source checkout, for the complete
+format-two transfer workflow. Older published packages retain their original
+payloads and supported file formats. Upgrade the receiving instance before
+importing a newer format. For Cloudflare, redeploy with the current installer,
+source checkout or the repository's Deploy to Cloudflare button.
 
 Connections configured outside SQLite stay with their host. For example, SMTP,
 IMAP, Access and Worker bindings may need setup after moving. Importing an

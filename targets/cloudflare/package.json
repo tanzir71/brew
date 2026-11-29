@@ -14,5 +14,6 @@
   },
   "devDependencies": {
     "@jitl/quickjs-ffi-types": "0.32.0"
-  }
+  },
+  "license": "MIT"
 }

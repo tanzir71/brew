@@ -203,6 +203,9 @@ try {
         (rule) => rule.id === featureRuleId,
       );
       assert.deepEqual(featureDefinition.actions, featureDraft.actions);
+      const featureTwin = await api(page, `/rules/${featureRuleId}.json`);
+      assert.equal(featureTwin.status, 200);
+      assert.deepEqual(featureTwin.value.sections[0].items[0].details.actions, featureDraft.actions);
       const featureComposition = (
         await api(page, `/api/brew-configs/${featureConfig.id}/composition`)
       ).value;

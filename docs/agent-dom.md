@@ -1,6 +1,8 @@
 # Agent DOM implementation
 
-The M12 agent layer is complete across current screens. The nine-item DOM checklist and agent-friendly-mode criteria
+The M12 agent layer is implemented across current screens. The completion audit
+still has four documented Settings URL aliases open; see the current M12 item in
+[PROGRESS.md](../PROGRESS.md). The nine-item DOM checklist and agent-friendly-mode criteria
 are implemented and audited across current screens. Browser coverage includes
 26 role/label-only journeys and ten DOM audit cases. OpenAPI 3.1 is implemented
 and covered separately in [API discovery](agent-api.md).

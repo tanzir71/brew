@@ -28,7 +28,10 @@ for (const relative of ['index.html', 'demo/index.html', 'browser/index.html']) 
     assert(html.toLowerCase().includes(token), relative + ': ' + token);
   assert(!/�|tanzir71\/rss|Morning Brew|figma\.com\/api\/mcp\/asset/.test(html));
   for (const prefix of ['/', '/brew/']) {
-    const page = new URL(relative === 'index.html' ? './' : path.posix.dirname(relative) + '/', 'https://site.test' + prefix);
+    const page = new URL(
+      relative === 'index.html' ? './' : path.posix.dirname(relative) + '/',
+      'https://site.test' + prefix,
+    );
     for (const [, href] of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
       if (/^(?:https?:|mailto:|data:|#)/.test(href)) continue;
       const target = new URL(href, page);
@@ -61,10 +64,24 @@ assert.equal(
 const demo = await readFile(path.join(root, 'demo/index.html'), 'utf8');
 assert(demo.includes('canned data') && demo.includes('nothing is saved'));
 const home = await readFile(path.join(root, 'index.html'), 'utf8');
-const stylesheetVersion = createHash('sha256').update(await readFile(path.join(root, 'site.css'))).digest('hex').slice(0, 12);
-assert(home.includes(`href="./site.css?v=${stylesheetVersion}"`), 'The landing must request its current stylesheet version.');
+const stylesheetVersion = createHash('sha256')
+  .update(await readFile(path.join(root, 'site.css')))
+  .digest('hex')
+  .slice(0, 12);
+assert(
+  home.includes(`href="./site.css?v=${stylesheetVersion}"`),
+  'The landing must request its current stylesheet version.',
+);
 for (const phrase of ['on your own server or Cloudflare', 'in development', './demo/'])
   assert(home.includes(phrase), phrase);
+for (const stale of [
+  'briefs coming soon',
+  'Cited briefs are in development',
+  'Shared hosting and published editions are in development',
+])
+  assert(!home.includes(stale), stale);
+assert(home.includes('OPML, Markdown, JSON or a single .brew file'));
+assert(home.includes('docs/static-publishing.md#scheduled-github-pages-build'));
 console.log(
   'Website contract passed: ' +
     required.length +

@@ -148,7 +148,7 @@ packages/api/    Hono REST router with target-independent service interfaces
 packages/cli/    resumable Cloudflare deployment package and generated payload
 packages/web/    React SPA and Vite configuration
 targets/node/   Fastify transport, SQLite, feed fetching and platform adapters
-targets/browser/ SQLite WASM storage and relay fetching (product in development)
+targets/browser/ SQLite WASM product, relay fetching and portable library transfer
 server/         unchanged v1 unit tests, fixtures and compatibility exports
 web/e2e/        Playwright flows and visual baselines
 shared/         compatibility exports for v1 type imports
@@ -544,9 +544,13 @@ are available in current-source builds.
 The address card reflects the configured mail capability and copies the receiving address.
 **Forward from Gmail** explains address verification and a narrow forwarding filter for
 new mail; it does not use OAuth or connect your Google account. Unconfigured instances
-keep setup visible. Browser and static email-to-feed ingestion remain for M15/M16.
+keep setup visible. Browser and static modes can subscribe to email-to-feed URLs.
+Identify private mail sources before publishing; see [public-source privacy](docs/static-publishing.md).
 
 ## Data ownership
+
+Brew is available under the [MIT license](LICENSE). Bundled fonts and third-party
+software retain their own licenses and notices.
 
 Your server data is in `data/brew.db`. Run `npm run backup` for a consistent SQLite
 snapshot in `backups/` (override paths with `BREW_DB_PATH` and `BREW_BACKUP_DIR`).
@@ -554,8 +558,10 @@ To copy the database manually, stop Brew first so its database and WAL stay
 consistent. Settings → Data & backup offers a private OPML download of RSS
 subscriptions and folders. Newsletter addresses and letters are not OPML feeds;
 keep the database backup for those. Supported browser preferences also travel with
-the full `.brew` transfer available in Node, browser and current-source Cloudflare builds.
-The remaining client-state portability audit is still in development.
+the full `.brew` transfer available in Node, browser and Cloudflare builds.
+Transfers include saved searches, browser preferences and private model settings,
+with reviewed replacement, recovery downloads and durable Undo. Session Undo stays
+with its originating tab and is not exported. See the [library transfer guide](docs/library-transfer.md).
 
 ## Troubleshooting
 

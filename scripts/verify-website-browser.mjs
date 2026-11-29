@@ -1,5 +1,6 @@
 /* global console, process, document, getComputedStyle, innerWidth */
 import assert from 'node:assert/strict';
+import AxeBuilder from '@axe-core/playwright';
 import { chromium, expect } from '@playwright/test';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { serveWebsite } from './lib/website-server.mjs';
@@ -31,6 +32,22 @@ const expected = [
 const errors = [];
 const audits = [];
 async function assertModeCardActions(page, width) {
+  if (width === 1440 || width === 390) {
+    const violations = (await new AxeBuilder({ page }).analyze()).violations.filter((item) =>
+      ['serious', 'critical'].includes(item.impact),
+    );
+    assert.deepEqual(
+      violations,
+      [],
+      'Landing has no serious or critical accessibility violations at ' + width,
+    );
+  }
+  const template = page.getByRole('link', { name: 'Use template', exact: true });
+  await expect(template).toHaveAttribute(
+    'href',
+    'https://github.com/tanzir71/brew/blob/main/docs/static-publishing.md#scheduled-github-pages-build',
+  );
+  await expect(template).not.toHaveAttribute('aria-disabled', 'true');
   const cards = await page.locator('#run [data-name^="Mode card"]').evaluateAll((nodes) =>
     nodes.map((node) => {
       const card = node.getBoundingClientRect();

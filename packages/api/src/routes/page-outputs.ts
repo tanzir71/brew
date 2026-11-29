@@ -43,7 +43,9 @@ const ruleDetails = (rule: RuleRecord) => ({
         ? { type: action.type, tag: action.tag }
         : action.type === 'highlight'
           ? { type: action.type, color: action.color }
-          : { type: action.type },
+          : action.type === 'feature_in_brew' && action.brewConfigId !== undefined
+            ? { type: action.type, brewConfigId: action.brewConfigId }
+            : { type: action.type },
   ),
   stopProcessing: rule.stopProcessing,
   hits24h: rule.hits24h ?? 0,

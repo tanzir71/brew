@@ -176,6 +176,34 @@ async function setup() {
   return { database, app, feed, sender, rule, config, get, requests: () => requests };
 }
 describe('saved-page Markdown/JSON twins', () => {
+  it('preserves the selected Brew in rule twins while omitting unrelated imported fields', async () => {
+    const f = await setup();
+    f.database.sqlite
+      .prepare('UPDATE rules SET actions_json=? WHERE id=?')
+      .run(
+        JSON.stringify([
+          {
+            type: 'feature_in_brew',
+            brewConfigId: f.config.id,
+            providerKey: 'private-extra-token',
+          },
+          { type: 'feature_in_brew' },
+        ]),
+        f.rule.id,
+      );
+    for (const path of ['/rules', `/rules/${f.rule.id}`]) {
+      const response = await f.get(path + '.json');
+      expect(response.statusCode).toBe(200);
+      expect(response.json().sections[0].items[0].details.actions).toEqual([
+        { type: 'feature_in_brew', brewConfigId: f.config.id },
+        { type: 'feature_in_brew' },
+      ]);
+      const markdown = await f.get(path + '.md');
+      expect(markdown.statusCode).toBe(200);
+      expect(markdown.body).toContain('brewConfigId');
+      expect(response.body + markdown.body).not.toContain('private-extra-token');
+    }
+  });
   it('reports complete dry-run totals beyond the 50-row sample without running actions or changing the legacy response', async () => {
     const f = await setup();
     for (let i = 0; i < 82; i++)

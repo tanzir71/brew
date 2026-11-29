@@ -104,5 +104,6 @@
         "description": "Private image cache; do not enable public bucket access."
       }
     }
-  }
+  },
+  "license": "MIT"
 }

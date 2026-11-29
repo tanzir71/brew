@@ -9,12 +9,14 @@ Product facts:
 - The Node process must be running for scheduled fetching; the Cloudflare target uses minute cron invocations.
 - Private newsletters use optional IMAP/provider webhook setup on Node or Email Routing on Cloudflare.
 - Compose offers source sections, previews, schedules and optional configured email/webhook delivery.
-- Node backup means stopping Brew and copying data/brew.db; Cloudflare deployment and resource guidance is in the repository's docs/cloudflare-install.md.
+- Node supports a consistent SQLite snapshot with npm run backup; stop Brew before manually copying data/brew.db. Cloudflare deployment and resource guidance is in the repository's docs/cloudflare-install.md.
 - OPML import/export is supported.
+- Cited Briefs are opt-in and use an owner-configured model provider. Private sources and sections never enter published editions.
+- Brew is licensed under MIT; bundled fonts and third-party software retain their own licenses.
 - A Brew is an immutable daily snapshot assembled from user-configured sections and rules.
 - Google Reader/Fever clients use a generated app password. MCP tools use scoped tokens and reviewed actions with Undo; experimental WebMCP stays opt-in.
 - The public demo uses canned data and does not fetch feeds or persist data.
-- The browser app at /brew/browser/ saves a real SQLite library on the device, starts with three sample feeds, and fetches subscriptions through an owner-configured relay while open. It has no outbound email or remote MCP/Reader server. Complete .brew transfer remains in development.
+- The browser app at /brew/browser/ saves a real SQLite library on the device, starts with three sample feeds, and fetches subscriptions through an owner-configured relay while open. It has no outbound email or remote MCP/Reader server. Private .brew transfers preserve the library and supported browser settings with reviewed replacement, recovery and Undo.
 
 ## Documentation
 

@@ -6,7 +6,7 @@ Brew is an open-source, single-user reader. Start in your browser or run your ow
 
 Brews are frozen issues made from sections you choose in Compose. Each section has sources, layout, depth, filters and a length limit. Newsletters are cleaned before reading. The Reader offers titles, magazine and card views. Unlimited rules can tag, star, hide, highlight and feature incoming articles.
 
-Supported server instances offer scoped MCP tools, Markdown and JSON page twins, app sync through Google Reader and Fever, and optional configured email or webhook delivery. Browser mode saves a real library on the device and fetches through an owner-managed relay while open. Complete .brew transfer, published/static and optional PHP editions, and AI briefs are still in development.
+Supported server instances offer scoped MCP tools, Markdown and JSON page twins, app sync through Google Reader and Fever, and optional configured email or webhook delivery. Browser mode saves a real library on the device and fetches through an owner-managed relay while open. Private .brew transfers include supported browser settings, reviewed replacement, recovery and Undo. Publish opted-in public sources to static editions, or enable cited AI Briefs with your own configured provider. PHP Lite remains deferred.
 
 ## Try Brew
 

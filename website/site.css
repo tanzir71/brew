@@ -21,6 +21,12 @@ body {
   background: var(--brew-bg-canvas);
   color: var(--brew-text-primary);
 }
+.site-caption {
+  color: var(--brew-text-caption);
+}
+[data-name='Agents block'] {
+  --brew-text-caption: color-mix(in srgb, var(--brew-text-muted) 85%, var(--brew-text-inverse));
+}
 /* Keep each card's caption and CTA together at the bottom of its row. */
 #run [data-name^='Mode card'] > [data-name='Capabilities'] {
   flex-grow: 1;
@@ -163,7 +169,9 @@ dialog p {
   }
 }
 @media (max-width: 1099px) {
-  .site-section h2 { max-width: calc(100% - 48px); }
+  .site-section h2 {
+    max-width: calc(100% - 48px);
+  }
   #navigation [data-node-id='18:9'],
   #navigation [data-node-id='18:10'],
   #navigation [data-node-id='18:12'],

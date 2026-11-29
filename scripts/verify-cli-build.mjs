@@ -54,6 +54,11 @@ await writeFile(
 );
 await run(npm, ['install', '--no-audit', '--no-fund', path.join(temporary, tarball)]);
 const installed = path.join(temporary, 'node_modules/brew-reader');
+assert.equal(
+  JSON.parse(await readFile(path.join(installed, 'package.json'), 'utf8')).license,
+  'MIT',
+);
+assert.match(await readFile(path.join(installed, 'LICENSE'), 'utf8'), /^MIT License/);
 const bin = path.join(installed, 'bin/brew-reader.mjs');
 assert.match(await run(bin, ['--help']), /brew-reader deploy cloudflare/);
 assert.match(await run(bin, ['publish', '--help']), /Newsletters are never published/);

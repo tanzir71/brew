@@ -24,6 +24,7 @@ const source = JSON.parse(await readFile('website/assets.json', 'utf8')) as {
 const dimensions = new Map(source.assets.map((asset) => ['./' + asset.file, asset]));
 const github = 'https://github.com/tanzir71/brew';
 const setup = github + '#run-locally';
+const staticSetup = github + '/blob/main/docs/static-publishing.md#scheduled-github-pages-build';
 const sections = [
   [Nav, 'navigation'],
   [Hero, 'hero'],
@@ -55,7 +56,8 @@ const links: Record<string, string> = {
   'Your server': setup,
   Cloudflare: github + '/blob/main/docs/cloudflare-install.md',
   'Shared hosting': '#run',
-  'GitHub Pages': '#run',
+  'GitHub Pages': staticSetup,
+  'Use template': staticSetup,
 };
 const headings = new Set([
   '18:313',
@@ -115,6 +117,11 @@ function pageNode(
     delete props.id;
   }
   const isIllustration = illustration || name === 'Stage' || name === 'Vignette' || id === '18:43';
+  if (typeof props.className === 'string')
+    props.className = props.className.replaceAll(
+      'text-[color:var(--brew-text-muted)]',
+      'site-caption',
+    );
   if (isIllustration && !illustration) props['aria-hidden'] = true;
   if (tag === 'img') {
     const asset = dimensions.get(String(props.src));
@@ -200,29 +207,22 @@ function pageNode(
       'Brew is an open-source reader that runs where you choose. Start right in this browser, on your own computer, or on Cloudflare. Your feeds and newsletters stay in a library you own, with nobody watching.';
   if (id === '19:926')
     children =
-      'Run in this browser, or on your own server or Cloudflare for background fetching and mail. Shared hosting and published editions are in development. Your data stays yours.';
+      'Run in this browser, on your own server or Cloudflare, or publish a read-only Brew on GitHub Pages. Shared hosting is in development. Your data stays yours.';
   if (id === '21:603') children = 'Open the demo, or run your own Brew. No sign-up.';
   if (tag === 'p' && label === 'npx brew-reader') children = 'git clone …/brew';
   if (id === '19:958') children = 'Ready in 10 seconds';
   if (id === '19:959') {
     props.href = './browser/';
   }
-  if (name.startsWith('Button/') && (label === 'Download Lite' || label === 'Use template')) {
+  if (name.startsWith('Button/') && label === 'Download Lite') {
     props['aria-disabled'] = true;
     props.href = '#run';
   }
-  if (tag === 'p' && (label === 'Rules run in your browser' || label === 'Good for a reading list'))
-    children = 'In development';
+  if (tag === 'p' && label === 'Rules run in your browser') children = 'In development';
   if (tag === 'p' && label === 'Five ways') children = 'Browser + servers';
   if (tag === 'p' && label === '$89.99/yr') children = '$90/yr';
   if (tag === 'p' && label === '$99 first year, then $144/yr')
     children = ['$144/yr', createElement('br', { key: 'price' }), 'First-year offers'];
-  if (tag === 'p' && label === 'Title, excerpt, full text or a short brief')
-    children = 'Title, excerpt or full text; briefs coming soon';
-  if (tag === 'p' && label === 'Briefs cite every letter they draw from')
-    children = 'Cited briefs are in development';
-  if (tag === 'p' && label === 'OPML, Markdown, JSON or a single .brew file, whenever you like.')
-    children = 'OPML, Markdown and JSON exports, whenever you like.';
   if (label === 'Start in this browser' && !isIllustration) {
     if (tag !== 'p') props.href = './browser/';
   }
