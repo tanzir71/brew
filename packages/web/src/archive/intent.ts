@@ -7,7 +7,7 @@ export interface ClientTransferIntent {
   version: 1;
   base: '/api/archive' | '/api/archive/staged';
   id: string;
-  kind: 'confirm' | 'undo' | 'adopt';
+  kind: 'confirm' | 'undo' | 'adopt' | 'resume' | 'repair';
   tab: string;
   epoch?: string;
   before?: string;
@@ -16,6 +16,8 @@ export interface ClientTransferIntent {
   applied?: string;
   requested?: boolean;
   legacyPreferences?: Record<string, string>;
+  backup?: string;
+  status?: 'complete' | 'undone';
 }
 const validId = (value: unknown) => typeof value === 'string' && /^[a-f0-9]{32}$/.test(value);
 export const clientNonce = () => crypto.randomUUID().replaceAll('-', '');
@@ -57,13 +59,17 @@ export function readClientIntent(
     !['/api/archive', '/api/archive/staged'].includes(value.base) ||
     !validId(value.id) ||
     !validId(value.tab) ||
-    !['confirm', 'undo', 'adopt'].includes(value.kind) ||
-    [value.before, value.incoming, value.current, value.applied, value.epoch].some(
+    !['confirm', 'undo', 'adopt', 'resume', 'repair'].includes(value.kind) ||
+    (value.requested !== undefined && typeof value.requested !== 'boolean') ||
+    [value.before, value.incoming, value.current, value.applied, value.epoch, value.backup].some(
       (id) => id !== undefined && !validId(id),
     ) ||
     (value.kind === 'confirm' && (!value.before || !value.incoming)) ||
     (value.kind === 'undo' && !value.current) ||
-    (value.kind === 'adopt' && !value.epoch)
+    (value.kind === 'adopt' && !value.epoch) ||
+    (value.kind === 'repair' && (!value.backup || !value.epoch)) ||
+    (value.kind === 'resume' &&
+      (!value.backup || !value.epoch || !['complete', 'undone'].includes(value.status ?? '')))
   )
     throw new Error(
       'The saved library-transfer details are invalid. Keep this browser data and retry recovery.',

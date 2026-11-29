@@ -27,6 +27,20 @@ export interface ArchiveClientConfirmation {
   before: string;
   incoming?: string;
 }
+export interface ArchiveRecovery {
+  epoch: string;
+  status: 'complete' | 'undone';
+}
+export function archiveRecovery(value: ArchiveRecovery): ArchiveRecovery {
+  if (
+    !value ||
+    typeof value.epoch !== 'string' ||
+    !/^[a-f0-9]{32}$/.test(value.epoch) ||
+    !['complete', 'undone'].includes(value.status)
+  )
+    throw new ArchiveError(400, 'Use the current library transfer identity to recover it.');
+  return { epoch: value.epoch, status: value.status };
+}
 export interface BrewArchive {
   manifest: ArchiveManifest;
   database: Uint8Array<ArrayBuffer>;
@@ -56,7 +70,14 @@ export interface ArchiveReceipt {
   canUndo: boolean;
   preferences?: Record<string, string>;
   restartRequired?: boolean;
-  clientState?: { ref: string; epoch: string; pending: boolean; before: string; incoming: string };
+  clientState?: {
+    ref: string;
+    epoch: string;
+    pending: boolean;
+    before: string;
+    incoming: string;
+    recoveryOnly?: boolean;
+  };
 }
 const text = new TextEncoder();
 function check(value: boolean, message: string): asserts value {

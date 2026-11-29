@@ -115,6 +115,7 @@ export class BrowserApi {
           import: true,
           maxUploadBytes: browserArchiveMaxUploadBytes,
           clientState: 1,
+          recovery: 1,
         },
       }),
       outputBaseUrl: options.origin,

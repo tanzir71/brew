@@ -812,6 +812,135 @@ test('WASM durably cancels a pre-acknowledgement Undo proof without rolling back
   }
 });
 
+test('WASM persists explicit repair and manual recovery atomically, retains nonces across reopen and never replaces current SQL', async () => {
+  let durable!: Uint8Array<ArrayBuffer>,
+    fail = false;
+  const save = async (image: Uint8Array<ArrayBuffer>) => {
+    if (fail) throw new DOMException('Quota exceeded', 'QuotaExceededError');
+    durable = image.slice();
+  };
+  let engine = memory(save);
+  const nonce = () => crypto.randomUUID().replaceAll('-', '');
+  const port: ClientStatePort = {
+    begin: (id, metadata) =>
+      engine.clientStateOperation({ kind: 'begin', id, metadata }) as ReturnType<
+        ClientStatePort['begin']
+      >,
+    put: (id, start, pieces) =>
+      engine.clientStateOperation({ kind: 'put', id, start, pieces }) as ReturnType<
+        ClientStatePort['put']
+      >,
+    status: (id) =>
+      engine.clientStateOperation({ kind: 'status', id }) as ReturnType<ClientStatePort['status']>,
+    page: (id, start, limit) =>
+      engine.clientStateOperation({ kind: 'page', id, start, limit }) as ReturnType<
+        ClientStatePort['page']
+      >,
+  };
+  const reopen = async () => {
+    engine.close();
+    engine = new BrowserSqliteEngine(sqlite3, BrowserSqliteEngine.memory(sqlite3, durable), save);
+    await engine.migrate(migrations, 'UTC');
+  };
+  try {
+    await engine.migrate(migrations, 'UTC');
+    await engine.execute([feed, article]);
+    const rows = engine.archiveRows(),
+      codec = new WasmArchives(sqlite3, migrations, 'UTC');
+    const state = {
+      version: 1 as const,
+      entries: [['local', 'brew:theme', 'dark']] as ['local', string, string][],
+    };
+    const before = {
+      version: 1 as const,
+      entries: [
+        ['local', 'brew:theme', 'light'],
+        ['session', 'brew:saved-search-undo', 'original'],
+      ] as ['local' | 'session', string, string][],
+    };
+    const incoming = await stageClientState(port, nonce(), state),
+      beforeRef = await stageClientState(port, nonce(), before, true);
+    const inspected = await codec.inspect(
+      await codec.create(rows, {
+        source: 'node',
+        createdAt: new Date().toISOString(),
+        clientState: state,
+      }),
+    );
+    const { clientState: ignored, ...descriptor } = inspected.manifest;
+    void ignored;
+    const review = async () =>
+      engine.archiveOperation({
+        kind: 'review',
+        rows,
+        manifest: descriptor,
+        client: { protocol: 1, incoming },
+      }) as Promise<ArchiveReview>;
+    const old = await review(),
+      repair = nonce(),
+      epoch = engine.archiveScope(true).epoch,
+      checkpoint = durable.slice();
+    fail = true;
+    await expect(engine.archiveOperation({ kind: 'repair', id: repair, epoch })).rejects.toThrow(
+      /Quota/,
+    );
+    expect(Buffer.compare(durable, checkpoint)).toBe(0);
+    fail = false;
+    await reopen();
+    expect(await engine.archiveOperation({ kind: 'status', id: old.id })).toBeNull();
+    await engine.archiveOperation({ kind: 'repair', id: repair, epoch });
+    await expect(
+      engine.archiveOperation({
+        kind: 'confirm',
+        id: old.id,
+        confirmed: true,
+        client: { before: beforeRef },
+      }),
+    ).rejects.toMatchObject({ status: 404 });
+    const fresh = await review();
+    await engine.archiveOperation({ kind: 'repair', id: repair, epoch });
+    expect(await engine.archiveOperation({ kind: 'status', id: fresh.id })).toBeNull();
+    const pending = (await engine.archiveOperation({
+      kind: 'confirm',
+      id: fresh.id,
+      confirmed: true,
+      client: { before: beforeRef },
+    })) as ArchiveReceipt;
+    await reopen();
+    const expected = { epoch: pending.clientState!.epoch, status: pending.status };
+    const imported = durable.slice();
+    fail = true;
+    await expect(
+      engine.archiveOperation({ kind: 'recover', id: fresh.id, expected }),
+    ).rejects.toThrow(/Quota/);
+    expect(Buffer.compare(durable, imported)).toBe(0);
+    fail = false;
+    await reopen();
+    expect(
+      ((await engine.archiveOperation({ kind: 'status', id: fresh.id })) as ArchiveReceipt)
+        .clientState?.recoveryOnly,
+    ).toBeUndefined();
+    expect(
+      await engine.archiveOperation({ kind: 'recover', id: fresh.id, expected }),
+    ).toMatchObject({ canUndo: false, clientState: { pending: true, recoveryOnly: true } });
+    const applied = await stageClientState(port, nonce(), state, true);
+    expect(
+      await engine.archiveOperation({ kind: 'acknowledge', id: fresh.id, applied }),
+    ).toMatchObject({ canUndo: false, clientState: { pending: false, recoveryOnly: true } });
+    await expect(
+      engine.archiveOperation({ kind: 'undo', id: fresh.id, currentClientState: applied }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(await readClientState(port, beforeRef, true)).toEqual(before);
+    expect((await engine.execute([{ sql: 'SELECT title FROM articles' }]))[0]!.rows).toEqual([
+      ['Café typography'],
+    ]);
+    await expect(
+      engine.archiveOperation({ kind: 'repair', id: repair, epoch }),
+    ).rejects.toMatchObject({ status: 409 });
+  } finally {
+    engine.close();
+  }
+});
 test('browser transfer errors retain confirmation and conflict status across the worker boundary', () => {
   const error = fromWire(wireError(new ArchiveError(428, 'Review first.')));
   expect(error).toBeInstanceOf(ArchiveError);

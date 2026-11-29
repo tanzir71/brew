@@ -4,6 +4,7 @@ import {
   archivePreferences,
   type ArchiveReceipt,
   type ArchiveClientConfirmation,
+  type ArchiveRecovery,
 } from '../../../../packages/core/src/archive.js';
 import type { ArchiveApiPort } from '../../../../packages/api/src/archive-port.js';
 import { assertClientStateScope } from '../../../../packages/db/src/archive-client-binding.js';
@@ -166,6 +167,20 @@ export class NodeArchiveOwner implements ArchiveApiPort {
   async acknowledge(id: string, applied: string) {
     const receipt = this.use((_database, journal) => journal.acknowledge(id, applied));
     return this.recoveryOnly() ? { ...receipt, restartRequired: true } : receipt;
+  }
+  async recover(id: string, expected: ArchiveRecovery) {
+    if (this.recoveryOnly())
+      throw new ArchiveError(
+        409,
+        'Restart Brew before recovering in this browser. Undo remains available in recovery.',
+      );
+    const receipt = this.use((_database, journal) => journal.recover(id, expected));
+    return this.recoveryOnly() ? { ...receipt, restartRequired: true } : receipt;
+  }
+  async repair(id: string, epoch: string) {
+    if (this.recoveryOnly())
+      throw new ArchiveError(409, 'Restart Brew before recovering in this browser.');
+    this.use((_database, journal) => journal.repair(id, epoch));
   }
   async status(id: string) {
     const value = this.use((_database, journal) => journal.status(id));

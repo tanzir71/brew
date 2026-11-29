@@ -35,7 +35,7 @@ const before: ArchiveClientState = {
     ['session', 'brew:saved-search-undo', '{"expiresAt":123,"search":"recover"}'],
   ],
 };
-async function fixture() {
+async function fixture(incomingState: ArchiveClientState | null = incoming) {
   const directory = mkdtempSync(path.join(tmpdir(), 'brew-client-workflow-')),
     filename = path.join(directory, 'library.db');
   const database = openDatabase(filename),
@@ -49,7 +49,7 @@ async function fixture() {
   let stamp = Date.now();
   const bytes = await exportNodeArchive(source, {
     createdAt: new Date(stamp).toISOString(),
-    clientState: incoming,
+    clientState: incomingState ?? undefined,
   });
   source.close();
   let app = await createApp({ database, logger: false, clock: { now: () => new Date(stamp) } });
@@ -91,10 +91,10 @@ async function fixture() {
       expect(response.json()).toEqual({});
       return response.headers['x-brew-library-epoch'] as string;
     },
-    async review() {
+    async review(expectedEpoch?: string, legacy = false) {
       const form = new FormData();
       form.set('file', new Blob([new Uint8Array(bytes)]), 'incoming.brew');
-      form.set('clientProtocol', '1');
+      if (!legacy) form.set('clientProtocol', '1');
       const upload = new Request('http://localhost/api/archive/review', {
         method: 'POST',
         body: form,
@@ -105,9 +105,12 @@ async function fixture() {
         headers: {
           origin: 'http://localhost',
           'content-type': upload.headers.get('content-type')!,
+          ...(expectedEpoch ? { 'x-brew-library-epoch': expectedEpoch } : {}),
         },
         payload: Buffer.from(await upload.arrayBuffer()),
       });
+      if (response.statusCode >= 400)
+        throw Object.assign(new Error(response.json().error), { status: response.statusCode });
       expect(response.statusCode).toBe(200);
       return response.json<ArchiveReview>();
     },
@@ -405,6 +408,269 @@ it('acknowledges only exact full or local-only Undo snapshots across reopen and 
     await expect(
       f.request(`/api/archive/${review.id}/acknowledge`, 'POST', { applied: wrong }),
     ).rejects.toMatchObject({ status: 409 });
+  } finally {
+    await f.close();
+  }
+});
+it('manual owner recovery atomically retires pending reviews and Undo while preserving newer personal rows and exact backups', async () => {
+  const state: ArchiveClientState = { version: 1, entries: [['local', 'brew:theme', 'dark']] };
+  const f = await fixture(state);
+  try {
+    const review = await f.review(),
+      beforeRef = await stageClientState(f.client, key(), before, true);
+    const pending = await f.request<ArchiveReceipt>(`/api/archive/${review.id}/confirm`, 'POST', {
+      confirm: true,
+      client: { before: beforeRef },
+    });
+    const expected = { epoch: pending.clientState!.epoch, status: pending.status };
+    const delayedProof = await stageClientState(f.client, key(), state, true);
+    const other = await f.review();
+    await expect(
+      f.request(`/api/archive/${review.id}/recover`, 'POST', {
+        ...expected,
+        epoch: '0'.repeat(32),
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    const raw = f.raw();
+    try {
+      raw.sqlite.prepare('UPDATE articles SET title=? WHERE id=42').run('Newer owner write');
+      raw.sqlite.exec(
+        `CREATE TRIGGER reject_manual_recovery BEFORE UPDATE OF manifest_json ON __brew_archive_jobs WHEN NEW.id='${review.id}' AND json_extract(NEW.manifest_json,'$.client.recoveryOnly')=1 BEGIN SELECT RAISE(ABORT,'late manual recovery failure'); END`,
+      );
+      try {
+        await expect(
+          f.request(`/api/archive/${review.id}/recover`, 'POST', expected),
+        ).rejects.toMatchObject({ status: 500 });
+        expect(await f.request(`/api/archive/${other.id}`)).toBeNull();
+        expect(
+          (await f.request<ArchiveReceipt>(`/api/archive/${review.id}`)).clientState?.recoveryOnly,
+        ).toBeUndefined();
+      } finally {
+        raw.sqlite.exec('DROP TRIGGER reject_manual_recovery');
+      }
+    } finally {
+      raw.close();
+    }
+    const claimed = await f.request<ArchiveReceipt>(
+      `/api/archive/${review.id}/recover`,
+      'POST',
+      expected,
+    );
+    expect(claimed).toMatchObject({
+      canUndo: false,
+      clientState: { pending: true, recoveryOnly: true },
+    });
+    expect((await f.request<{ title: string }>('/api/articles/42')).title).toBe(
+      'Newer owner write',
+    );
+    await expect(
+      f.request(`/api/archive/${other.id}/confirm`, 'POST', {
+        confirm: true,
+        client: { before: beforeRef },
+      }),
+    ).rejects.toMatchObject({ status: 404 });
+    const fresh = await f.review();
+    expect(await f.request(`/api/archive/${review.id}/recover`, 'POST', expected)).toEqual(claimed);
+    expect(await f.request(`/api/archive/${fresh.id}`)).toBeNull();
+    await f.request(`/api/archive/${fresh.id}`, 'DELETE');
+    const restoredRows = f.raw();
+    try {
+      restoredRows.sqlite.prepare('UPDATE articles SET title=? WHERE id=42').run('Incoming story');
+    } finally {
+      restoredRows.close();
+    }
+    await expect(
+      f.request(`/api/archive/${review.id}/undo`, 'POST', { currentClientState: delayedProof }),
+    ).rejects.toMatchObject({ status: 409 });
+    const applied = await stageClientState(f.client, key(), state, true);
+    const completed = await f.request<ArchiveReceipt>(
+      `/api/archive/${review.id}/acknowledge`,
+      'POST',
+      { applied },
+    );
+    expect(completed).toMatchObject({
+      canUndo: false,
+      clientState: { pending: false, recoveryOnly: true },
+    });
+    expect(Date.parse(completed.expiresAt)).toBe(f.now());
+    await f.reopen();
+    expect(await f.request(`/api/archive/${review.id}/recover`, 'POST', expected)).toEqual(
+      completed,
+    );
+    await expect(
+      f.request(`/api/archive/${review.id}/undo`, 'POST', { currentClientState: delayedProof }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(await readClientState(f.client, beforeRef, true)).toEqual(before);
+    expect((await f.previous(review.id)).manifest.clientState?.entries).toEqual(
+      before.entries.filter(([scope]) => scope === 'local'),
+    );
+  } finally {
+    await f.close();
+  }
+});
+it('manual recovery rejects stale claims but resumes an interrupted Undo without copying session state', async () => {
+  const state: ArchiveClientState = { version: 1, entries: [['local', 'brew:theme', 'dark']] };
+  const f = await fixture(state);
+  try {
+    const review = await f.review(),
+      beforeRef = await stageClientState(f.client, key(), before, true);
+    await f.request(`/api/archive/${review.id}/confirm`, 'POST', {
+      confirm: true,
+      client: { before: beforeRef },
+    });
+    const applied = await stageClientState(f.client, key(), state, true);
+    const completed = await f.request<ArchiveReceipt>(
+      `/api/archive/${review.id}/acknowledge`,
+      'POST',
+      { applied },
+    );
+    const old = { epoch: completed.clientState!.epoch, status: completed.status };
+    const undone = await f.request<ArchiveReceipt>(`/api/archive/${review.id}/undo`, 'POST', {
+      currentClientState: applied,
+    });
+    await expect(f.request(`/api/archive/${review.id}/recover`, 'POST', old)).rejects.toMatchObject(
+      { status: 409 },
+    );
+    const claim = await f.request<ArchiveReceipt>(`/api/archive/${review.id}/recover`, 'POST', {
+      epoch: undone.clientState!.epoch,
+      status: undone.status,
+    });
+    expect(claim.clientState).toMatchObject({ pending: true, recoveryOnly: true });
+    const portable = await stageClientState(
+      f.client,
+      key(),
+      { version: 1, entries: before.entries.filter(([scope]) => scope === 'local') },
+      true,
+    );
+    expect(
+      (
+        await f.request<ArchiveReceipt>(`/api/archive/${review.id}/acknowledge`, 'POST', {
+          applied: portable,
+        })
+      ).clientState?.pending,
+    ).toBe(false);
+    expect((await f.request<{ title: string }>('/api/articles/42')).title).toBe('Previous story');
+    expect(await readClientState(f.client, beforeRef, true)).toEqual(before);
+  } finally {
+    await f.close();
+  }
+});
+it('manual recovery handles the original acknowledgement racing the browser backup without opening Undo again', async () => {
+  const state: ArchiveClientState = { version: 1, entries: [['local', 'brew:theme', 'dark']] };
+  const f = await fixture(state);
+  try {
+    const review = await f.review(),
+      beforeRef = await stageClientState(f.client, key(), before, true);
+    const pending = await f.request<ArchiveReceipt>(`/api/archive/${review.id}/confirm`, 'POST', {
+      confirm: true,
+      client: { before: beforeRef },
+    });
+    const applied = await stageClientState(f.client, key(), state, true);
+    await f.request(`/api/archive/${review.id}/acknowledge`, 'POST', { applied });
+    const claim = await f.request<ArchiveReceipt>(`/api/archive/${review.id}/recover`, 'POST', {
+      epoch: pending.clientState!.epoch,
+      status: pending.status,
+    });
+    expect(claim).toMatchObject({
+      canUndo: false,
+      clientState: { pending: false, recoveryOnly: true },
+    });
+    expect(Date.parse(claim.expiresAt)).toBe(f.now());
+    await expect(
+      f.request(`/api/archive/${review.id}/undo`, 'POST', { currentClientState: applied }),
+    ).rejects.toMatchObject({ status: 409 });
+  } finally {
+    await f.close();
+  }
+});
+it('explicit coordination repair rolls back on failure, retains its nonce through cleanup and preserves current browser-library SQL', async () => {
+  const state: ArchiveClientState = { version: 1, entries: [['local', 'brew:theme', 'dark']] };
+  const f = await fixture(state);
+  try {
+    const epoch = await f.identity(),
+      old = await f.review(),
+      nonce = key();
+    const raw = f.raw();
+    try {
+      raw.sqlite.exec(
+        `CREATE TRIGGER reject_repair BEFORE INSERT ON __brew_archive_jobs WHEN NEW.id='${nonce}' BEGIN SELECT RAISE(ABORT,'late repair failure'); END`,
+      );
+      try {
+        await expect(
+          f.request('/api/archive/repair', 'POST', { id: nonce, epoch }),
+        ).rejects.toMatchObject({ status: 500 });
+        expect(await f.request(`/api/archive/${old.id}`)).toBeNull();
+      } finally {
+        raw.sqlite.exec('DROP TRIGGER reject_repair');
+      }
+    } finally {
+      raw.close();
+    }
+    expect(await f.request('/api/archive/repair', 'POST', { id: nonce, epoch })).toEqual({
+      ok: true,
+    });
+    expect((await f.request<{ title: string }>('/api/articles/42')).title).toBe('Previous story');
+    expect(await f.identity()).toBe(epoch);
+    f.advance(3 * 86400000);
+    await f.reopen();
+    const reopened = f.raw();
+    try {
+      expect(
+        reopened.sqlite.prepare('SELECT kind FROM __brew_archive_jobs WHERE id=?').get(nonce),
+      ).toEqual({ kind: 'export' });
+    } finally {
+      reopened.close();
+    }
+    await expect(
+      f.request(`/api/archive/${old.id}/confirm`, 'POST', { confirm: true }),
+    ).rejects.toMatchObject({ status: 404 });
+    const fresh = await f.review();
+    await f.request('/api/archive/repair', 'POST', { id: nonce, epoch });
+    expect(await f.request(`/api/archive/${fresh.id}`)).toBeNull();
+    const beforeRef = await stageClientState(f.client, key(), before, true);
+    const pending = await f.request<ArchiveReceipt>(`/api/archive/${fresh.id}/confirm`, 'POST', {
+      confirm: true,
+      client: { before: beforeRef },
+    });
+    await expect(f.review(epoch)).rejects.toMatchObject({ status: 409 });
+    await expect(
+      f.request('/api/archive/repair', 'POST', { id: nonce, epoch }),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      f.request('/api/archive/repair', 'POST', { id: key(), epoch: pending.clientState!.epoch }),
+    ).rejects.toMatchObject({ status: 409 });
+    const applied = await stageClientState(f.client, key(), state, true);
+    await f.request(`/api/archive/${fresh.id}/acknowledge`, 'POST', { applied });
+    await f.request('/api/archive/repair', 'POST', {
+      id: key(),
+      epoch: pending.clientState!.epoch,
+    });
+    expect(
+      (await f.request<ArchiveReceipt>(`/api/archive/${fresh.id}`)).clientState?.recoveryOnly,
+    ).toBe(true);
+    await expect(
+      f.request(`/api/archive/${fresh.id}/undo`, 'POST', { currentClientState: applied }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(await readClientState(f.client, beforeRef, true)).toEqual(before);
+  } finally {
+    await f.close();
+  }
+});
+it('coordination repair closes a legacy transfer Undo without changing its rows or losing the previous SQL download', async () => {
+  const f = await fixture(null);
+  try {
+    const review = await f.review(undefined, true);
+    const receipt = await f.request<ArchiveReceipt>(`/api/archive/${review.id}/confirm`, 'POST', {
+      confirm: true,
+    });
+    expect(receipt.clientState).toBeUndefined();
+    await f.request('/api/archive/repair', 'POST', { id: key(), epoch: await f.identity() });
+    expect(await f.request(`/api/archive/${review.id}`)).toMatchObject({ canUndo: false });
+    await expect(f.request(`/api/archive/${review.id}/undo`, 'POST', {})).rejects.toMatchObject({
+      status: 409,
+    });
+    expect((await f.request<{ title: string }>('/api/articles/42')).title).toBe('Incoming story');
+    expect((await f.previous(review.id)).manifest.version).toBe(1);
   } finally {
     await f.close();
   }

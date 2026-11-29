@@ -391,6 +391,11 @@ try {
         body: '{"starred":false}',
       });
       assert.equal(stale.status, 409);
+      const staleUpload = await page.request.post(origin + '/api/archive/staged/upload', {
+        headers: { origin, 'x-brew-library-epoch': beforeEpoch },
+        data: {},
+      });
+      assert.equal(staleUpload.status(), 409, 'An old view cannot admit a new archive upload');
       await stale.body?.cancel();
       const missing = await worker.fetch(canonical + '/api/articles/42', {
         method: 'PATCH',
@@ -534,10 +539,42 @@ try {
         20000,
       );
       const specResponse = await page.request.get(origin + '/api/openapi.json');
+      const currentReceipt = await (
+        await page.request.get(origin + '/api/archive/staged/recent')
+      ).json();
+      const recovered = await page.request.post(
+        origin + `/api/archive/staged/${currentReceipt.id}/recover`,
+        {
+          headers: { origin },
+          data: { epoch: currentReceipt.clientState.epoch, status: currentReceipt.status },
+        },
+      );
+      assert.equal(recovered.status(), 200);
+      assert.equal((await recovered.json()).clientState.recoveryOnly, true);
+      const repair = {
+        id: randomUUID().replaceAll('-', ''),
+        epoch: currentReceipt.clientState.epoch,
+      };
+      for (let attempt = 0; attempt < 2; attempt++)
+        assert.equal(
+          (
+            await page.request.post(origin + '/api/archive/staged/repair', {
+              headers: { origin },
+              data: repair,
+            })
+          ).status(),
+          200,
+        );
+      assert.equal(
+        (await env.DB.prepare('SELECT title FROM articles').first()).title,
+        'Previous letter',
+      );
       assert.equal(specResponse.status(), 200);
       const spec = await specResponse.json();
       await SwaggerParser.validate(spec);
       assert(spec.paths['/api/archive/staged/{id}/confirm']);
+      assert(spec.paths['/api/archive/staged/{id}/recover']);
+      assert(spec.paths['/api/archive/staged/repair']);
       assert.deepEqual(errors, []);
       const report = {
         name,

@@ -2,10 +2,12 @@ import {
   ArchiveError,
   archivePreferences,
   archiveDescriptor,
+  archiveRecovery,
   type ArchiveDescriptor,
   type ArchiveClientConfirmation,
   type ArchiveReceipt,
   type ArchiveReview,
+  type ArchiveRecovery,
 } from '../../core/src/archive.js';
 import {
   captureArchiveRows,
@@ -20,10 +22,15 @@ import {
   clientStateReference,
   sameClientState,
   cancelClientUndoStatements,
+  retireClientReviewsStatements,
+  currentClientRepairSql,
+  repairClientStatements,
+  clientRepairManifest,
+  retainedClientControlSql,
   type ArchiveClientBinding,
 } from './archive-client-binding.js';
 
-type StoredManifest = ArchiveDescriptor & { client?: ArchiveClientBinding };
+type StoredManifest = ArchiveDescriptor & { client?: ArchiveClientBinding; recoveryOnly?: boolean };
 const recoveryWindow = 86_400_000;
 
 interface Job {
@@ -184,6 +191,8 @@ export class ArchiveJournal {
       expiresAt: new Date(job.expires_at).toISOString(),
       canUndo:
         job.state === 'complete' &&
+        !payload.recoveryOnly &&
+        !payload.client?.recoveryOnly &&
         job.expires_at > this.now() &&
         job.epoch === libraryEpoch(this.sql) &&
         JSON.stringify(captureArchiveRows(this.sql, this.sql)) ===
@@ -199,6 +208,9 @@ export class ArchiveJournal {
               pending: !payload.client.acknowledged,
               before: clientStateReference(payload.client.before),
               incoming: clientStateReference(payload.client.incoming),
+              ...(payload.recoveryOnly || payload.client.recoveryOnly
+                ? { recoveryOnly: true }
+                : {}),
             },
           }
         : {}),
@@ -308,6 +320,12 @@ export class ArchiveJournal {
       }
       if (job.state !== 'complete')
         throw new ArchiveError(409, 'This archive has not been imported.');
+      const payload = JSON.parse(job.manifest_json!) as StoredManifest;
+      if (payload.recoveryOnly || payload.client?.recoveryOnly)
+        throw new ArchiveError(
+          409,
+          'Recovery kept the current library and closed this import’s Undo. Download the previous library to recover it.',
+        );
       if (job.expires_at <= this.now())
         throw new ArchiveError(
           410,
@@ -321,7 +339,6 @@ export class ArchiveJournal {
           409,
           'The library changed after import. Download the previous library before replacing it again.',
         );
-      const payload = JSON.parse(job.manifest_json!) as StoredManifest;
       if (payload.client) {
         if (!currentClientState)
           throw new ArchiveError(428, 'Capture the current browser data before Undo.');
@@ -413,7 +430,11 @@ export class ArchiveJournal {
         return;
       }
       const stamp = this.now(),
-        expires = stamp + (job.state === 'complete' ? 30000 : 0);
+        expires =
+          stamp +
+          (job.state === 'complete' && !payload.recoveryOnly && !payload.client.recoveryOnly
+            ? 30000
+            : 0);
       bindClientState(this.sql, applied, true, job.epoch, stamp, stamp + recoveryWindow * 2);
       const expected = job.state === 'undone' ? payload.client.before : payload.client.incoming;
       if (!expected || !sameClientState(this.sql, applied, expected, job.state === 'undone'))
@@ -436,6 +457,65 @@ export class ArchiveJournal {
       result = this.receipt(this.job(id));
     });
     return result;
+  }
+  recover(id: string, expected: ArchiveRecovery): ArchiveReceipt {
+    expected = archiveRecovery(expected);
+    let result!: ArchiveReceipt;
+    this.sql.transaction(() => {
+      const job = this.job(id),
+        payload = JSON.parse(job.manifest_json!) as StoredManifest;
+      if (
+        job.state !== expected.status ||
+        job.epoch !== expected.epoch ||
+        job.epoch !== libraryEpoch(this.sql) ||
+        !payload.client
+      )
+        throw new ArchiveError(
+          409,
+          'The library transfer changed. Check recovery again before applying browser data.',
+        );
+      if (!payload.client.recoveryOnly) {
+        payload.client.recoveryOnly = true;
+        const stamp = this.now();
+        for (const statement of retireClientReviewsStatements(job.epoch, stamp))
+          this.sql.run(statement.sql, statement.values);
+        this.sql.run('UPDATE __brew_archive_jobs SET manifest_json=?,expires_at=? WHERE id=?', [
+          JSON.stringify(payload),
+          payload.client.acknowledged ? Math.min(job.expires_at, stamp) : job.expires_at,
+          id,
+        ]);
+      }
+      result = this.receipt(this.job(id));
+    });
+    return result;
+  }
+  repair(id: string, epoch: string) {
+    clientStateReference(id);
+    clientStateReference(epoch);
+    this.sql.transaction(() => {
+      if (epoch !== libraryEpoch(this.sql))
+        throw new ArchiveError(409, 'The library changed. Check recovery again.');
+      const existing = this.sql.all<Job>('SELECT * FROM __brew_archive_jobs WHERE id=?', [id])[0];
+      if (
+        existing?.kind === 'export' &&
+        existing.epoch === epoch &&
+        existing.manifest_json === clientRepairManifest
+      )
+        return;
+      if (existing)
+        throw new ArchiveError(409, 'This recovery request belongs to another operation.');
+      if (
+        !this.sql.all<{ allowed: number }>(`SELECT (${currentClientRepairSql}) AS allowed`, [
+          epoch,
+        ])[0]?.allowed
+      )
+        throw new ArchiveError(
+          409,
+          'A transfer needs browser application. Check recovery before keeping this browser data.',
+        );
+      for (const statement of repairClientStatements(id, epoch, this.now()))
+        this.sql.run(statement.sql, statement.values);
+    });
   }
   previousClientState(id: string) {
     const job = this.job(id),
@@ -515,6 +595,9 @@ export class ArchiveJournal {
       "INSERT INTO __brew_archive_check(id,expected_epoch) SELECT id,epoch FROM __brew_library_identity WHERE id=1 AND NOT EXISTS(SELECT 1 FROM __brew_archive_check WHERE id=1) AND EXISTS(SELECT 1 FROM __brew_archive_jobs WHERE kind='import' AND state IN ('complete','undone') AND epoch=__brew_library_identity.epoch)",
     );
     // Keep expired Undo backups for a day for explicit download recovery.
-    this.sql.run('DELETE FROM __brew_archive_jobs WHERE expires_at<?', [this.now() - 86_400_000]);
+    this.sql.run(
+      `DELETE FROM __brew_archive_jobs WHERE expires_at<? AND NOT (${retainedClientControlSql})`,
+      [this.now() - 86_400_000],
+    );
   }
 }

@@ -2,6 +2,7 @@ import type {
   ArchiveReceipt,
   ArchiveReview,
   ArchiveClientConfirmation,
+  ArchiveRecovery,
 } from '../../core/src/archive.js';
 import type { ClientStatePort } from '../../core/src/archive-client-state.js';
 import type {
@@ -61,6 +62,8 @@ export interface StagedArchivePort {
   ): Promise<ArchiveReceipt>;
   undo(id: string, currentClientState?: string): Promise<ArchiveReceipt>;
   acknowledge?(id: string, applied: string): Promise<ArchiveReceipt>;
+  recover?(id: string, expected: ArchiveRecovery): Promise<ArchiveReceipt>;
+  repair?(id: string, epoch: string): Promise<void>;
   status(id: string): Promise<ArchiveReceipt | null>;
   recent(): Promise<ArchiveReceipt | null>;
   previous(id: string): Promise<ArchiveSnapshot>;

@@ -4,6 +4,7 @@ import type { ArchiveRows } from '../../../packages/db/src/archive-sql.js';
 import type {
   ArchiveDescriptor,
   ArchiveClientConfirmation,
+  ArchiveRecovery,
 } from '../../../packages/core/src/archive.js';
 import type { ClientStateMetadata } from '../../../packages/core/src/archive-client-state.js';
 export type ClientStateOperation =
@@ -23,6 +24,8 @@ export type ArchiveJournalOperation =
   | { kind: 'confirm'; id: string; confirmed: unknown; client?: ArchiveClientConfirmation }
   | { kind: 'undo'; id: string; currentClientState?: string }
   | { kind: 'acknowledge'; id: string; applied: string }
+  | { kind: 'recover'; id: string; expected: ArchiveRecovery }
+  | { kind: 'repair'; id: string; epoch: string }
   | { kind: 'status' | 'previous'; id: string }
   | { kind: 'cancel'; id: string; currentClientState?: string }
   | { kind: 'recent' };

@@ -151,6 +151,10 @@ export class BrowserSqliteEngine {
             return journal.undo(operation.id, operation.currentClientState);
           case 'acknowledge':
             return journal.acknowledge(operation.id, operation.applied);
+          case 'recover':
+            return journal.recover(operation.id, operation.expected);
+          case 'repair':
+            return journal.repair(operation.id, operation.epoch);
           case 'status':
             return journal.status(operation.id);
           case 'recent':

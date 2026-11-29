@@ -31,8 +31,7 @@ Cloudflare uses the same file and review flow. SQLite file validation and constr
 run in a dedicated client worker; bounded data pages move between the browser and D1.
 The actual Cloudflare workflow works in Chromium and Firefox. Browser mode also
 works with both OPFS and IndexedDB, including a browser-storage ↔ Node round trip.
-The remaining activation and client-state portability audit is open; other unavailable modes keep
-their controls disabled. OPML moves RSS subscriptions and folders, rather than the
+Other unavailable modes keep their controls disabled. OPML moves RSS subscriptions and folders, rather than the
 entire private library.
 
 The published `brew-reader@0.1.1` package retains its original verified payload.
@@ -72,9 +71,12 @@ settings and clears session Undo. It never copies the original tab's session
 data. Newer browser settings or session edits still prevent ordinary Undo from
 overwriting them.
 
-A different browser profile without the saved transfer intent waits for recovery
-in the original browser. It keeps its local data; it does not automatically adopt
-another profile's preference snapshot. Once recovery completes, that profile
+A different browser profile without the saved transfer intent can choose
+**Recover in this browser**. Brew first saves and verifies this profile's own
+browser data. This explicit recovery keeps the current SQL library, cancels
+pending import reviews and closes the old Undo window. It then applies the
+committed transfer's browser data, without copying another tab's session Undo.
+It can resume after reload or a lost response. Once recovery completes, another profile
 chooses whether to use the imported saved searches and browser settings, or keep
 its display preferences and clear settings tied to the previous library. Session
 Undo is never copied from another profile. Existing profiles stay closed if Brew
@@ -89,6 +91,16 @@ library and do not change its import or consume its Undo window. These local
 copies contain app-owned browser values, including that tab's session Undo, and
 exclude unrelated storage and credentials. Runtime library bindings and these
 recovery copies are excluded from portable .brew files.
+
+The same recovery choice repairs missing or unreadable local transfer details.
+It preserves those raw details in the verified device backup before replacing
+them. If no current transfer remains, repair keeps this browser's values and the
+SQL library unchanged. A restart-required server must restart first. Storage
+failures leave recovery open: download current browser data, the previous browser
+copy or the previous portable library, then free space or restore storage access
+and retry. Brew does not delete unrelated origin data to make room. Browser-data
+downloads require readable browser storage; the previous library download remains
+available when session storage cannot be read.
 
 Node accepts uploads up to 256 MiB by default. To change the limit, set
 `BREW_ARCHIVE_MAX_UPLOAD_BYTES` to an integer from 512 to 4294967295 before

@@ -11,6 +11,8 @@ export function cloudflareArchivePort(
   return {
     clientState: new CloudflareClientStateStore(storage, now),
     acknowledge: journal.acknowledge.bind(journal),
+    recover: journal.recover.bind(journal),
+    repair: journal.repair.bind(journal),
     putCellPage: journal.putCellPage.bind(journal),
     cellPage: snapshots.cellPage.bind(snapshots),
     export: journal.export.bind(journal),

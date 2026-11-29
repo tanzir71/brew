@@ -21,7 +21,7 @@ import {
 } from '../openapi-schemas.js';
 import { receiptSchema } from './archives.js';
 import { archiveInput as input } from './archive-body.js';
-import type { ArchiveClientConfirmation } from '../../../core/src/archive.js';
+import type { ArchiveClientConfirmation, ArchiveRecovery } from '../../../core/src/archive.js';
 
 async function guarded(c: Context, work: () => Promise<unknown>) {
   try {
@@ -114,6 +114,8 @@ export function registerStagedArchiveRoutes(app: Hono, port?: StagedArchivePort)
     client: object({ before: identifier, incoming: identifier }, ['before']),
     currentClientState: identifier,
     applied: identifier,
+    epoch: identifier,
+    status: values('complete', 'undone'),
     table: str,
     start: count,
     rows: {
@@ -412,6 +414,44 @@ export function registerStagedArchiveRoutes(app: Hono, port?: StagedArchivePort)
     base + '/:id/previous',
     definition('Recover the previous library snapshot for client-side download', snapshotSchema),
     (c) => guarded(c, () => port.previous(c.req.param('id') ?? '')),
+  );
+  app.post(
+    base + '/:id/recover',
+    definition(
+      'Keep the current library and close outstanding Undo and reviews before explicit browser recovery',
+      receiptSchema,
+      true,
+      true,
+      ['epoch', 'status'],
+    ),
+    (c) =>
+      guarded(c, async () => {
+        if (!port.recover) throw new ArchiveError(501, 'Update Brew to recover in this browser.');
+        const receipt = await port.recover(
+          c.req.param('id') ?? '',
+          (await input(c)) as unknown as ArchiveRecovery,
+        );
+        c.header('X-Brew-Library-Epoch', await port.epoch());
+        return receipt;
+      }),
+  );
+  app.post(
+    base + '/repair',
+    definition(
+      'Retire unreadable browser coordination without replacing the library or local browser data',
+      okSchema,
+      true,
+      false,
+      ['id', 'epoch'],
+    ),
+    (c) =>
+      guarded(c, async () => {
+        if (!port.repair) throw new ArchiveError(501, 'Update Brew to recover in this browser.');
+        const value = await input(c);
+        await port.repair(value.id as string, value.epoch as string);
+        c.header('X-Brew-Library-Epoch', await port.epoch());
+        return { ok: true };
+      }),
   );
   app.delete(
     base + '/:id',

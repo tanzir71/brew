@@ -60,7 +60,7 @@ async function exclusive(work: () => Promise<void>) {
     );
   const pending = navigator.locks.request(
     clientTransferLock,
-    { mode: 'exclusive', ifAvailable: true },
+    { mode: 'exclusive' },
     async (lock) => {
       if (!lock)
         throw new Error(
@@ -154,7 +154,7 @@ async function prepare(intent: ClientTransferIntent) {
 }
 async function mutateReceipt(
   intent: ClientTransferIntent,
-  action: 'confirm' | 'undo' | 'acknowledge',
+  action: 'confirm' | 'undo' | 'acknowledge' | 'recover',
   body: unknown,
 ): Promise<ArchiveReceipt> {
   try {
@@ -171,7 +171,11 @@ async function mutateReceipt(
       receipt &&
       (action === 'confirm' ||
         (action === 'undo' && receipt.status === 'undone') ||
-        (action === 'acknowledge' && receipt.clientState?.pending === false))
+        (action === 'acknowledge' && receipt.clientState?.pending === false) ||
+        (action === 'recover' &&
+          receipt.clientState?.recoveryOnly === true &&
+          receipt.clientState.epoch === intent.epoch &&
+          receipt.status === intent.status))
     )
       return receipt;
     throw error;
@@ -198,6 +202,60 @@ async function recoveryReceipt(intent: ClientTransferIntent, allowMissing = fals
 async function recover() {
   let intent = readClientIntent();
   if (!intent) return;
+  if (intent.kind === 'repair') {
+    const saved = await readProfileRecovery(intent.backup!);
+    if (saved.epoch !== intent.epoch || intent.epoch !== (await currentArchiveEpoch()))
+      throw new ObsoleteClientTransferError();
+    if (!intent.requested) {
+      await archivePost(`${intent.base}/repair`, { id: intent.id, epoch: intent.epoch });
+      intent = { ...intent, requested: true };
+      saveClientIntent(intent);
+    }
+    if (intent.epoch !== (await currentArchiveEpoch())) throw new ObsoleteClientTransferError();
+    finish();
+    return;
+  }
+  if (intent.kind === 'resume') {
+    const saved = await readProfileRecovery(intent.backup!);
+    if (saved.epoch !== intent.epoch || intent.epoch !== (await currentArchiveEpoch()))
+      throw new ObsoleteClientTransferError();
+    const receipt = await mutateReceipt(intent, 'recover', {
+      epoch: intent.epoch,
+      status: intent.status,
+    });
+    if (receipt.restartRequired)
+      throw new Error('Restart Brew before finishing this library recovery.');
+    if (
+      !receipt.clientState?.recoveryOnly ||
+      receipt.clientState.epoch !== intent.epoch ||
+      receipt.status !== intent.status ||
+      intent.epoch !== (await currentArchiveEpoch())
+    )
+      throw new ObsoleteClientTransferError();
+    if (!intent.applied || intent.tab !== transferTab()) {
+      const after =
+        receipt.status === 'undone' ? undoBrowserState(receipt, saved.after) : saved.after;
+      applyClientState(stores(), after, true);
+      intent = { ...intent, tab: transferTab(), requested: true, applied: clientNonce() };
+      saveClientIntent(intent);
+    }
+    await stageClientState(
+      clientStateHttpPort(undefined, intent.epoch),
+      intent.applied!,
+      captureClientState(stores(), true),
+      true,
+    );
+    const acknowledged = await mutateReceipt(intent, 'acknowledge', { applied: intent.applied });
+    if (
+      acknowledged.clientState?.pending ||
+      acknowledged.restartRequired ||
+      intent.epoch !== (await currentArchiveEpoch())
+    )
+      throw new Error('The transfer still needs recovery. Keep this page open and retry.');
+    bindClientLibrary(intent.epoch!);
+    finish();
+    return;
+  }
   if (intent.kind === 'adopt') {
     const saved = await readProfileRecovery(intent.id);
     if (saved.epoch !== intent.epoch)
@@ -328,6 +386,7 @@ export function adoptClientProfile(
     const id = clientNonce();
     await saveProfileRecovery({
       id,
+      tab: transferTab(),
       createdAt: new Date().toISOString(),
       previousEpoch: readClientLibrary(),
       epoch,
@@ -339,9 +398,100 @@ export function adoptClientProfile(
     await recover();
   });
 }
-export const recoverClientTransfer = (seed?: ClientTransferIntent) =>
+/** Explicit owner recovery starts with this profile's verified copy, never another profile's before image. */
+export function resumeClientRecovery(base: ClientTransferIntent['base'], offered: ArchiveReceipt) {
+  return exclusive(async () => {
+    const receipt = await archiveRequest<ArchiveReceipt | null>(`${base}/${offered.id}`);
+    if (
+      !receipt?.clientState ||
+      receipt.restartRequired ||
+      receipt.status !== offered.status ||
+      receipt.clientState.epoch !== offered.clientState?.epoch ||
+      receipt.clientState.epoch !== (await currentArchiveEpoch())
+    )
+      throw new Error(
+        'The transfer changed. Retry checking recovery before choosing this browser.',
+      );
+    const before = captureClientState(stores(), true);
+    const source = await readClientState(
+      archiveClientStatePort,
+      receipt.clientState.ref,
+      receipt.status === 'undone',
+    );
+    const after = receipt.status === 'undone' ? undoBrowserState(receipt, source) : source;
+    const backup = clientNonce(),
+      tab = transferTab();
+    await saveProfileRecovery({
+      id: backup,
+      tab,
+      epoch: receipt.clientState.epoch,
+      previousEpoch: readClientLibrary(),
+      createdAt: new Date().toISOString(),
+      before,
+      after,
+      transferIntent: localStorage.getItem(clientTransferKey),
+    });
+    if (receipt.clientState.epoch !== (await currentArchiveEpoch()))
+      throw new ObsoleteClientTransferError();
+    saveClientIntent({
+      version: 1,
+      base,
+      id: receipt.id,
+      kind: 'resume',
+      backup,
+      tab,
+      epoch: receipt.clientState.epoch,
+      status: receipt.status,
+    });
+    await recover();
+  });
+}
+export function repairClientCoordination(base: ClientTransferIntent['base']) {
+  return exclusive(async () => {
+    const epoch = await currentArchiveEpoch();
+    const before = captureClientState(stores(), true),
+      id = clientNonce(),
+      tab = transferTab();
+    await saveProfileRecovery({
+      id,
+      tab,
+      epoch,
+      previousEpoch: readClientLibrary(),
+      createdAt: new Date().toISOString(),
+      before,
+      after: before,
+      transferIntent: localStorage.getItem(clientTransferKey),
+    });
+    if (epoch !== (await currentArchiveEpoch())) throw new ObsoleteClientTransferError();
+    saveClientIntent({ version: 1, base, id, backup: id, kind: 'repair', tab, epoch });
+    await recover();
+  });
+}
+export function downloadCurrentBrowserData() {
+  const value = {
+    format: 'brew-current-browser-data',
+    version: 1,
+    state: captureClientState(stores(), true),
+    transferIntent: localStorage.getItem(clientTransferKey),
+    library: localStorage.getItem('brew:client-library'),
+  };
+  const blob = new Blob([JSON.stringify(value)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob),
+    link = document.createElement('a');
+  link.href = url;
+  link.download = 'brew-current-browser-data.json';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+// A stale renderer must not recreate an intent another tab has already completed.
+export const recoverClientTransfer = () =>
   exclusive(async () => {
-    if (seed && !readClientIntent()) saveClientIntent(seed);
+    if (!readClientIntent()) {
+      reopen();
+      return;
+    }
     await recover();
   });
 export function recoveryIntent(
@@ -407,6 +557,10 @@ export function undoInterruptedClientTransfer() {
       throw new Error(
         'This import has not completed. Cancel the review to keep the current library.',
       );
+    if (receipt.clientState?.recoveryOnly)
+      throw new Error(
+        'Recovery kept the current library. Retry to finish applying its browser data.',
+      );
     if (receipt.status === 'complete' && receipt.clientState?.pending) {
       // A failed application may have left a partial local image. Restore the durable
       // before snapshot before submitting Undo's exact proof; views remain gated.
@@ -435,9 +589,41 @@ export function cancelClientTransfer() {
   return exclusive(async () => {
     const intent = readClientIntent();
     if (!intent) throw new Error('Finish restoring the previous library before leaving recovery.');
+    if (intent.kind === 'resume' || intent.kind === 'repair') {
+      if (intent.epoch === (await currentArchiveEpoch()))
+        throw new Error('Finish this browser recovery before reopening the library.');
+      if (intent.kind === 'repair') {
+        finish();
+        return;
+      }
+      const saved = await readProfileRecovery(intent.backup!);
+      applyClientState(
+        stores(),
+        saved.tab === transferTab()
+          ? saved.before
+          : archiveClientState({
+              version: 1,
+              entries: saved.before.entries.filter(([scope]) => scope === 'local'),
+            }),
+        true,
+      );
+      if (saved.previousEpoch) bindClientLibrary(saved.previousEpoch);
+      else localStorage.removeItem('brew:client-library');
+      finish();
+      return;
+    }
     if (intent.kind === 'adopt') {
       const saved = await readProfileRecovery(intent.id);
-      applyClientState(stores(), saved.before, true);
+      applyClientState(
+        stores(),
+        saved.tab === transferTab()
+          ? saved.before
+          : archiveClientState({
+              version: 1,
+              entries: saved.before.entries.filter(([scope]) => scope === 'local'),
+            }),
+        true,
+      );
       // Keep the previous binding so reopening asks again instead of admitting stale IDs.
       if (saved.previousEpoch) bindClientLibrary(saved.previousEpoch);
       else localStorage.removeItem('brew:client-library');
@@ -491,13 +677,17 @@ export async function downloadPendingPrevious(seed?: ClientTransferIntent) {
   let intent: ClientTransferIntent | null = seed ?? null;
   if (!intent) intent = readClientIntent();
   if (!intent) return;
-  if (intent.kind === 'adopt') return downloadProfileRecovery();
+  if (intent.kind === 'adopt' || intent.kind === 'resume' || intent.kind === 'repair')
+    return downloadProfileRecovery();
+  return downloadPreviousLibrary(intent.base, intent.id);
+}
+export async function downloadPreviousLibrary(base: ClientTransferIntent['base'], id: string) {
   let blob: Blob;
-  if (intent.base === '/api/archive/staged') {
+  if (base === '/api/archive/staged') {
     const { previousStagedArchive } = await import('./staged');
-    blob = await previousStagedArchive(intent.id);
+    blob = await previousStagedArchive(id);
   } else {
-    const response = await fetch(`/api/archive/${intent.id}/previous.brew`, { cache: 'no-store' });
+    const response = await fetch(`/api/archive/${id}/previous.brew`, { cache: 'no-store' });
     if (!response.ok)
       throw new Error('The previous-library backup could not be downloaded. Retry recovery.');
     blob = await response.blob();

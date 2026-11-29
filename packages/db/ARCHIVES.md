@@ -278,3 +278,47 @@ the before proof during pre-acknowledgement Undo recovery. Ordinary Undo after
 acknowledgement keeps its existing exact comparison with the applied snapshot, so
 newer local or session edits still prevent replacement. Linked full recovery copies
 remain unchanged and retained.
+
+### Explicit owner recovery
+
+Targets advertise `libraryTransfer.recovery: 1` only when their owner ports
+support recovery. `POST /api/archive/:id/recover` (or its staged counterpart)
+requires the exact current epoch and complete/undone status. It atomically marks
+the receipt recovery-only and retires reviews/uploads already admitted in that
+namespace. It never replaces personal SQL or acknowledges browser application.
+An acknowledgement racing the owner's backup is accepted, but its old Undo
+window closes. An idempotent retry returns the same claim without cancelling
+newer reviews. Exact application acknowledgement still follows the existing
+stream comparison. Recovery-only receipts cannot Undo or gain another window.
+
+`POST /api/archive/repair` (also staged) takes a fresh operation ID and current
+epoch. It repairs origin coordination when no pending client application remains,
+including legacy receipts or a missing receipt. It closes current import Undo,
+retires admitted reviews and retains a nonce ledger atomically. It never writes
+browser values, personal rows or library identity. The backend rejects repair
+while client application is pending, so missing origin details cannot silently
+acknowledge it. Native/WASM transactions and guarded D1 batches provide the same
+contract; a failed WASM save restores the prior acknowledged image. Node/browser
+activation failure rejects both operations until restart/reopen.
+
+The UI obtains a fresh owner identity and saves/verifies this device's exact
+before/after values, raw previous intent and tab association in IndexedDB before
+persisting a small recovery intent or sending either mutation. A failed backup
+or intent write sends no claim. Reload retries the saved operation; source backups
+remain downloadable. A different tab/profile never receives the originating
+tab's session data. No automatic recovery claims ownership of a missing intent.
+
+Transfer actions queue on the origin Web Lock before reading/applying their
+operation. A stale renderer never recreates a cleared intent; after admission it
+reopens the current library if another tab already completed recovery. Live-peer
+completion and interrupted recovery after closing the originating tab are both
+covered, including exact session isolation and a durable reload.
+
+Current-namespace cancellation and repair control nonces survive ordinary backup
+expiry, preventing delayed confirmation/upload or a lost-response repair retry
+from reviving old work or cancelling newly reviewed work. Their payloads do not
+contain personal snapshots; obsolete namespaces may clean them up after the
+permanent identity fence applies. New file reviews and staged-upload admission
+require the observed library epoch, while existing recovery control reads and
+mutations use their own durable guards. Backups retain their existing finite
+download lifetime; retaining a control nonce does not retain an expired library.

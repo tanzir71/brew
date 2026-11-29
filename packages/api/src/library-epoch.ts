@@ -8,8 +8,11 @@ export function registerLibraryEpoch(
   if (!options.libraryEpoch) return;
   app.use('/api/*', async (c, next) => {
     c.header('X-Brew-Library-Epoch', options.libraryEpoch!);
+    const archiveAdmission =
+      c.req.method === 'POST' &&
+      ['/api/archive/review', '/api/archive/staged/upload'].includes(c.req.path);
     const independent =
-      c.req.path.startsWith('/api/archive/') ||
+      (c.req.path.startsWith('/api/archive/') && !archiveAdmission) ||
       c.req.path.startsWith('/api/greader/') ||
       /^\/api\/fever(?:\/|$)/.test(c.req.path) ||
       c.req.path.startsWith('/api/inbound/');

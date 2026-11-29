@@ -3,8 +3,10 @@ import {
   ArchiveError,
   archiveDescriptor,
   archivePreferences,
+  archiveRecovery,
   type ArchiveDescriptor,
   type ArchiveClientConfirmation,
+  type ArchiveRecovery,
   type ArchiveReceipt,
   type ArchiveReview,
 } from '../../../packages/core/src/archive.js';
@@ -23,6 +25,11 @@ import {
   sameClientStateSql,
   sameUndoClientStateSql,
   cancelClientUndoStatements,
+  retireClientReviewsStatements,
+  currentClientRepairSql,
+  repairClientStatements,
+  clientRepairManifest,
+  retainedClientControlSql,
   type ArchiveClientBinding,
 } from '../../../packages/db/src/archive-client-binding.js';
 
@@ -33,6 +40,7 @@ interface Upload {
   preferences?: Record<string, string>;
   sequences: Array<[string, number]>;
   client?: ArchiveClientBinding;
+  recoveryOnly?: boolean;
 }
 interface Job {
   id: string;
@@ -542,7 +550,12 @@ export class CloudflareArchiveJournal {
   private async receipt(job: Job): Promise<ArchiveReceipt> {
     const payload = JSON.parse(job.manifest_json) as Upload;
     const current = job.epoch === (await this.storage.libraryScope.identity()).epoch;
-    let canUndo = job.state === 'complete' && job.expires_at > this.now() && current;
+    let canUndo =
+      job.state === 'complete' &&
+      !payload.recoveryOnly &&
+      !payload.client?.recoveryOnly &&
+      job.expires_at > this.now() &&
+      current;
     if (canUndo) {
       const checks = await this.storage.batch<{ matches: number }>(
         this.snapshots
@@ -572,6 +585,9 @@ export class CloudflareArchiveJournal {
               pending: !payload.client.acknowledged,
               before: clientStateReference(payload.client.before),
               incoming: clientStateReference(payload.client.incoming),
+              ...(payload.recoveryOnly || payload.client.recoveryOnly
+                ? { recoveryOnly: true }
+                : {}),
             },
           }
         : {}),
@@ -644,6 +660,11 @@ export class CloudflareArchiveJournal {
         );
     }
     if (job.state === 'undone' || (!undo && job.state === 'complete')) return this.receipt(job);
+    if (undo && (payload.recoveryOnly || payload.client?.recoveryOnly))
+      throw new ArchiveError(
+        409,
+        'Recovery kept the current library and closed this import’s Undo. Download the previous library to recover it.',
+      );
     if (job.expires_at <= this.now())
       throw new ArchiveError(
         410,
@@ -794,7 +815,11 @@ export class CloudflareArchiveJournal {
       return this.receipt(job);
     }
     const stamp = this.now(),
-      expires = stamp + (job.state === 'complete' ? 30000 : 0),
+      expires =
+        stamp +
+        (job.state === 'complete' && !payload.recoveryOnly && !payload.client.recoveryOnly
+          ? 30000
+          : 0),
       expected = job.state === 'undone' ? payload.client.before : payload.client.incoming;
     if (!expected) throw new ArchiveError(409, 'The browser-data recovery snapshot is incomplete.');
     payload.client.acknowledged = applied;
@@ -854,6 +879,66 @@ export class CloudflareArchiveJournal {
         : {}),
     };
   }
+  async recover(id: string, expected: ArchiveRecovery): Promise<ArchiveReceipt> {
+    expected = archiveRecovery(expected);
+    const job = await this.job(id),
+      payload = JSON.parse(job.manifest_json) as Upload;
+    const { epoch } = await this.storage.libraryScope.identity();
+    if (
+      job.state !== expected.status ||
+      job.epoch !== expected.epoch ||
+      job.epoch !== epoch ||
+      !payload.client
+    )
+      throw new ArchiveError(
+        409,
+        'The library transfer changed. Check recovery again before applying browser data.',
+      );
+    if (payload.client.recoveryOnly) return this.receipt(job);
+    payload.client.recoveryOnly = true;
+    const stamp = this.now();
+    await this.batch([
+      this.guard(
+        "EXISTS(SELECT 1 FROM __brew_archive_jobs WHERE id=? AND kind='import' AND state=? AND epoch=? AND manifest_json=?)",
+        [id, job.state, epoch, job.manifest_json],
+      ),
+      ...retireClientReviewsStatements(epoch, stamp).map((statement) =>
+        this.storage.statement(statement.sql, statement.values),
+      ),
+      this.storage.statement(
+        'UPDATE __brew_archive_jobs SET manifest_json=?,expires_at=? WHERE id=?',
+        [
+          JSON.stringify(payload),
+          payload.client.acknowledged ? Math.min(job.expires_at, stamp) : job.expires_at,
+          id,
+        ],
+      ),
+    ]);
+    return this.receipt(await this.job(id));
+  }
+  async repair(id: string, epoch: string) {
+    clientStateReference(id);
+    clientStateReference(epoch);
+    if ((await this.storage.libraryScope.identity()).epoch !== epoch)
+      throw new ArchiveError(409, 'The library changed. Check recovery again.');
+    const existing = await this.storage.first<Job>('SELECT * FROM __brew_archive_jobs WHERE id=?', [
+      id,
+    ]);
+    if (
+      existing?.kind === 'export' &&
+      existing.epoch === epoch &&
+      existing.manifest_json === clientRepairManifest
+    )
+      return;
+    if (existing)
+      throw new ArchiveError(409, 'This recovery request belongs to another operation.');
+    await this.batch([
+      this.guard(currentClientRepairSql, [epoch]),
+      ...repairClientStatements(id, epoch, this.now()).map((statement) =>
+        this.storage.statement(statement.sql, statement.values),
+      ),
+    ]);
+  }
   async cancel(id: string, currentClientState?: string) {
     if (currentClientState !== undefined) {
       const job = await this.job(id),
@@ -904,7 +989,7 @@ export class CloudflareArchiveJournal {
   }
   async cleanup() {
     await this.storage.run(
-      "DELETE FROM __brew_archive_jobs WHERE (kind='export' AND expires_at<?) OR (state IN ('ready','uploading') AND expires_at<?) OR expires_at<?",
+      `DELETE FROM __brew_archive_jobs WHERE ((kind='export' AND expires_at<?) OR (state IN ('ready','uploading') AND expires_at<?) OR expires_at<?) AND NOT (${retainedClientControlSql})`,
       [this.now(), this.now(), this.now() - 86400000],
     );
   }

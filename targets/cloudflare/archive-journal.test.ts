@@ -400,6 +400,175 @@ it('native D1 acknowledges a portable Undo projection but rejects changed locals
   await expect(call('acknowledge', nonce, foreign)).rejects.toMatchObject({ status: 409 });
   expect(await readClientState(clientPort, beforeRef, true)).toEqual(beforeState);
 });
+it('native D1 manual recovery commits review tombstones and Undo closure atomically without replacing current rows', async () => {
+  const state = {
+    version: 1 as const,
+    entries: [['local', 'brew:theme', 'dark']] as ['local', string, string][],
+  };
+  const before = {
+    version: 1 as const,
+    entries: [
+      ['local', 'brew:theme', 'light'],
+      ['session', 'brew:saved-search-undo', 'private before'],
+    ] as ['local' | 'session', string, string][],
+  };
+  const originalIncoming = await stageClientState(clientPort, id(), state),
+    beforeRef = await stageClientState(clientPort, id(), before, true),
+    nonce = id();
+  await call(
+    'stage',
+    nonce,
+    {
+      ...upload,
+      manifest: { ...upload.manifest, version: 2 },
+      clientProtocol: 1,
+      clientState: originalIncoming,
+    },
+    incoming.rows,
+  );
+  await call('review', nonce);
+  const pending = await call<ArchiveReceipt>('confirm', nonce, true, { before: beforeRef });
+  const expected = { epoch: pending.clientState!.epoch, status: pending.status };
+  const proof = await stageClientState(clientPort, id(), state, true),
+    nextIncoming = await stageClientState(clientPort, id(), state),
+    next = id();
+  const nextUpload = {
+    ...upload,
+    manifest: { ...upload.manifest, version: 2 },
+    clientProtocol: 1,
+    clientState: nextIncoming,
+  };
+  await call('stage', next, nextUpload, incoming.rows);
+  await call('review', next);
+  const rows = (await database.prepare('SELECT id,title FROM articles ORDER BY id').all()).results;
+  await database
+    .prepare(
+      `CREATE TRIGGER reject_manual_recovery BEFORE UPDATE OF manifest_json ON __brew_archive_jobs WHEN NEW.id='${nonce}' AND json_extract(NEW.manifest_json,'$.client.recoveryOnly')=1 BEGIN SELECT RAISE(ABORT,'late manual recovery failure'); END`,
+    )
+    .run();
+  try {
+    await expect(call('recover', nonce, expected)).rejects.toThrow(/late manual recovery failure/);
+    expect(await call('status', next)).toBeNull();
+    expect((await call<ArchiveReceipt>('status', nonce)).clientState?.recoveryOnly).toBeUndefined();
+  } finally {
+    await database.prepare('DROP TRIGGER reject_manual_recovery').run();
+  }
+  // The originating profile can acknowledge while the recovering profile saves its backup.
+  await call('acknowledge', nonce, proof);
+  const claim = await call<ArchiveReceipt>('recover', nonce, expected);
+  expect(claim).toMatchObject({
+    canUndo: false,
+    clientState: { pending: false, recoveryOnly: true },
+  });
+  await expect(call('confirm', next, true, { before: beforeRef })).rejects.toMatchObject({
+    status: 404,
+  });
+  await expect(call('begin', next, nextUpload)).rejects.toMatchObject({ status: 409 });
+  await expect(call('undo', nonce, proof)).rejects.toMatchObject({ status: 409 });
+  expect(
+    (await database.prepare('SELECT id,title FROM articles ORDER BY id').all()).results,
+  ).toEqual(rows);
+  const applied = await stageClientState(clientPort, id(), state, true);
+  const complete = await call<ArchiveReceipt>('acknowledge', nonce, applied);
+  expect(complete).toMatchObject({
+    canUndo: false,
+    clientState: { pending: false, recoveryOnly: true },
+  });
+  expect(Date.parse(complete.expiresAt)).toBe(stamp);
+  expect(await call('recover', nonce, expected)).toEqual(complete);
+  expect(await readClientState(clientPort, beforeRef, true)).toEqual(before);
+});
+it('native D1 manual recovery rejects stale state and resumes a pending Undo through the portable before image', async () => {
+  const state = {
+    version: 1 as const,
+    entries: [['local', 'brew:theme', 'dark']] as ['local', string, string][],
+  };
+  const before = {
+    version: 1 as const,
+    entries: [
+      ['local', 'brew:theme', 'light'],
+      ['session', 'brew:saved-search-undo', 'original session'],
+    ] as ['local' | 'session', string, string][],
+  };
+  const source = await stageClientState(clientPort, id(), state),
+    beforeRef = await stageClientState(clientPort, id(), before, true),
+    nonce = id();
+  await call(
+    'stage',
+    nonce,
+    {
+      ...upload,
+      manifest: { ...upload.manifest, version: 2 },
+      clientProtocol: 1,
+      clientState: source,
+    },
+    incoming.rows,
+  );
+  await call('review', nonce);
+  const pending = await call<ArchiveReceipt>('confirm', nonce, true, { before: beforeRef });
+  const proof = await stageClientState(clientPort, id(), state, true);
+  const undone = await call<ArchiveReceipt>('undo', nonce, proof);
+  await expect(
+    call('recover', nonce, { epoch: pending.clientState!.epoch, status: 'complete' }),
+  ).rejects.toMatchObject({ status: 409 });
+  await call('recover', nonce, { epoch: undone.clientState!.epoch, status: 'undone' });
+  const portable = await stageClientState(
+    clientPort,
+    id(),
+    { version: 1, entries: before.entries.filter(([scope]) => scope === 'local') },
+    true,
+  );
+  expect((await call<ArchiveReceipt>('acknowledge', nonce, portable)).clientState).toMatchObject({
+    pending: false,
+    recoveryOnly: true,
+  });
+  expect(await readClientState(clientPort, beforeRef, true)).toEqual(before);
+});
+it('native D1 coordination repair retains cancellation and idempotence through cleanup, rejects stale scope and closes legacy Undo', async () => {
+  const epoch = (await database
+    .prepare('SELECT epoch FROM __brew_library_identity WHERE id=1')
+    .first<{ epoch: string }>())!.epoch;
+  const nonce = id(),
+    old = await stage();
+  await call('review', old.id);
+  await database
+    .prepare(
+      `CREATE TRIGGER reject_repair BEFORE INSERT ON __brew_archive_jobs WHEN NEW.id='${nonce}' BEGIN SELECT RAISE(ABORT,'late repair failure'); END`,
+    )
+    .run();
+  try {
+    await expect(call('repair', nonce, epoch)).rejects.toThrow(/late repair failure/);
+    expect(await call('status', old.id)).toBeNull();
+  } finally {
+    await database.prepare('DROP TRIGGER reject_repair').run();
+  }
+  const before = (await database.prepare('SELECT id,title FROM articles ORDER BY id').all())
+    .results;
+  await call('repair', nonce, epoch);
+  expect(
+    (await database.prepare('SELECT id,title FROM articles ORDER BY id').all()).results,
+  ).toEqual(before);
+  stamp += 3 * 86400000;
+  await call('cleanup');
+  await expect(call('begin', old.id, upload)).rejects.toMatchObject({ status: 410 });
+  const fresh = await stage();
+  await call('review', fresh.id);
+  await call('repair', nonce, epoch);
+  expect(await call('status', fresh.id)).toBeNull();
+  await call('confirm', fresh.id, true);
+  const currentEpoch = (await database
+    .prepare('SELECT epoch FROM __brew_library_identity WHERE id=1')
+    .first<{ epoch: string }>())!.epoch;
+  await expect(call('repair', nonce, epoch)).rejects.toMatchObject({ status: 409 });
+  const rows = (await database.prepare('SELECT id,title FROM articles ORDER BY id').all()).results;
+  await call('repair', id(), currentEpoch);
+  expect(await call('status', fresh.id)).toMatchObject({ canUndo: false });
+  await expect(call('undo', fresh.id)).rejects.toMatchObject({ status: 409 });
+  expect(
+    (await database.prepare('SELECT id,title FROM articles ORDER BY id').all()).results,
+  ).toEqual(rows);
+  expect(await call('previous', fresh.id)).toBeTruthy();
+});
 it('cancels a pending Undo proof atomically and acknowledges client data without replacing a newer D1 write', async () => {
   const state = {
     version: 1 as const,

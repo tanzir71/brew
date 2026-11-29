@@ -8,6 +8,7 @@ import type { NotificationPort } from '../../../packages/core/src/ports.js';
 import type { BrowserHttpResponse } from './api.js';
 import { createApiBase } from '../../../packages/api/src/api-base.js';
 import { registerArchiveRoutes } from '../../../packages/api/src/routes/archives.js';
+import { registerLibraryEpoch } from '../../../packages/api/src/library-epoch.js';
 import type { ArchiveReceipt } from '../../../packages/core/src/archive.js';
 import { BrowserArchiveOwner } from './archive-owner.js';
 import { localHttpRequest } from './http-request.js';
@@ -43,9 +44,14 @@ export class BrowserLibrary {
     private options: BrowserLibraryOptions,
   ) {
     this.archiveApp = createApiBase();
-    this.archiveApp.use('*', async (c, next) => {
-      c.header('X-Brew-Library-Epoch', this.storage.archiveScope.epoch);
-      await next();
+    const archiveScope = () => this.storage.archiveScope;
+    registerLibraryEpoch(this.archiveApp, {
+      get libraryEpoch() {
+        return archiveScope().epoch;
+      },
+      get requireLibraryEpoch() {
+        return archiveScope().requireLibraryEpoch;
+      },
     });
     registerArchiveRoutes(this.archiveApp, {
       outputBaseUrl: window.location.origin,

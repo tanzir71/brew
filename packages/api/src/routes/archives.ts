@@ -6,7 +6,7 @@ import { documented, response, errors, jsonBody, query } from '../openapi.js';
 import { object, str, bool } from '../openapi-schemas.js';
 import { registerArchiveClientStateRoutes } from './archive-client-state.js';
 import { archiveInput } from './archive-body.js';
-import type { ArchiveClientConfirmation } from '../../../core/src/archive.js';
+import type { ArchiveClientConfirmation, ArchiveRecovery } from '../../../core/src/archive.js';
 
 export function archiveOwnerBoundary(request: Request, publicUrl?: string) {
   const url = new URL(request.url),
@@ -53,7 +53,10 @@ export const receiptSchema = object(
     canUndo: bool,
     preferences: { type: 'object', additionalProperties: { type: 'string' } },
     restartRequired: bool,
-    clientState: object({ ref: str, epoch: str, pending: bool, before: str, incoming: str }),
+    clientState: object(
+      { ref: str, epoch: str, pending: bool, before: str, incoming: str, recoveryOnly: bool },
+      ['ref', 'epoch', 'pending', 'before', 'incoming'],
+    ),
   },
   ['id', 'status', 'completedAt', 'expiresAt', 'canUndo'],
 );
@@ -295,6 +298,54 @@ export function registerArchiveRoutes(
             (await archiveInput(c)).applied as string,
           ),
         );
+      }),
+  );
+  app.post(
+    '/api/archive/:id/recover',
+    documented(
+      'Library transfer',
+      'Keep the current library and close outstanding Undo and reviews before explicit browser recovery',
+      {
+        parameters: [archivePath],
+        requestBody: jsonBody(
+          object({
+            epoch: archivePath.schema,
+            status: { type: 'string', enum: ['complete', 'undone'] },
+          }),
+        ),
+        responses: { 200: response(receiptSchema), ...errors(400, 403, 404, 409, 501) },
+      },
+    ),
+    (c) =>
+      guarded(c, async () => {
+        if (!services.archives?.recover)
+          throw new ArchiveError(501, 'Update Brew to recover in this browser.');
+        return json(
+          c,
+          await services.archives.recover(
+            c.req.param('id'),
+            (await archiveInput(c)) as unknown as ArchiveRecovery,
+          ),
+        );
+      }),
+  );
+  app.post(
+    '/api/archive/repair',
+    documented(
+      'Library transfer',
+      'Retire unreadable browser coordination while preserving the current SQL library and local browser values',
+      {
+        requestBody: jsonBody(object({ id: archivePath.schema, epoch: archivePath.schema })),
+        responses: { 200: response(object({ ok: bool })), ...errors(400, 403, 409, 501) },
+      },
+    ),
+    (c) =>
+      guarded(c, async () => {
+        if (!services.archives?.repair)
+          throw new ArchiveError(501, 'Update Brew to recover in this browser.');
+        const value = await archiveInput(c);
+        await services.archives.repair(value.id as string, value.epoch as string);
+        return json(c, { ok: true });
       }),
   );
   app.delete(

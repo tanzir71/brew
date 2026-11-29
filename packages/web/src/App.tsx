@@ -29,6 +29,18 @@ const NewslettersPage = lazy(() =>
 );
 
 export function App() {
+  const { theme } = useBrowserPreferences().values;
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const apply = () => {
+      const resolved = theme === 'system' ? (media.matches ? 'dark' : 'light') : theme;
+      document.documentElement.dataset.theme = theme;
+      document.documentElement.dataset.resolvedTheme = resolved;
+    };
+    apply();
+    media.addEventListener('change', apply);
+    return () => media.removeEventListener('change', apply);
+  }, [theme]);
   return (
     <ErrorBoundary>
       <ClientTransferRecovery>
@@ -87,18 +99,6 @@ function AppContent() {
     !isRuns && !isLetters && mode === 'feeds',
   );
   const preferences = useBrowserPreferences();
-  const { theme } = preferences.values;
-  useEffect(() => {
-    const media = window.matchMedia('(prefers-color-scheme: dark)');
-    const apply = () => {
-      const resolved = theme === 'system' ? (media.matches ? 'dark' : 'light') : theme;
-      document.documentElement.dataset.theme = theme;
-      document.documentElement.dataset.resolvedTheme = resolved;
-    };
-    apply();
-    media.addEventListener('change', apply);
-    return () => media.removeEventListener('change', apply);
-  }, [theme]);
   useEffect(() => {
     document.title = `${isLetters ? 'Newsletters' : isApps ? 'Apps & sync' : isAgents ? 'Agent access' : isRuns ? 'Where Brew runs' : mode === 'brew' ? 'The Brew' : mode === 'reader' ? 'Reader' : mode === 'rules' ? 'Rules' : 'Feeds'} · Brew`;
   }, [mode, isRuns, isAgents, isApps, isLetters]);

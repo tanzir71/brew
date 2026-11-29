@@ -336,6 +336,17 @@ try {
                 });
                 if (staleWrite.status !== 409)
                   throw new Error('An obsolete HTTP view wrote to imported IDs.');
+                const staleReview = await library.fetch('/api/archive/review', {
+                  method: 'POST',
+                  headers: {
+                    'Content-Type': 'application/json',
+                    'X-Brew-Library-Epoch': oldEpoch,
+                    'Sec-Fetch-Site': 'same-origin',
+                  },
+                  body: '{}',
+                });
+                if (staleReview.status !== 409)
+                  throw new Error('An obsolete view admitted a fresh archive review.');
                 const missingEpoch = await library.fetch('/api/articles/90', {
                   method: 'PATCH',
                   headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin' },

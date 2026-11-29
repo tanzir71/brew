@@ -13,6 +13,8 @@ export interface ProfileRecovery {
   epoch: string;
   before: ArchiveClientState;
   after: ArchiveClientState;
+  tab?: string;
+  transferIntent?: string | null;
 }
 export function readClientLibrary() {
   const epoch = localStorage.getItem(clientLibraryKey);

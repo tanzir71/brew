@@ -98,6 +98,9 @@ test('failed preference writes keep actual values, report failure and allow the 
       .click();
     const reading = page.getByRole('dialog', { name: 'Reading settings', exact: true });
     await reading.getByLabel('Reader width', { exact: true }).selectOption('wide');
+    await expect(
+      reading.getByRole('region', { name: 'Preferences result', exact: true }),
+    ).toHaveText('Reader width saved in this browser.');
     await page.evaluate(() => sessionStorage.setItem('test:fail-pref', 'brew:reading-prefs'));
     await reading.getByLabel('Reader font', { exact: true }).selectOption('sans');
     await expect(reading.getByRole('alert')).toContainText('Could not save reader font');

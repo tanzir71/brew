@@ -4,6 +4,7 @@ import {
   archivePreferences,
   type ArchiveReceipt,
   type ArchiveClientConfirmation,
+  type ArchiveRecovery,
 } from '../../../packages/core/src/archive.js';
 import { createBrowserArchive, inspectBrowserArchive } from './archive.js';
 import type { BrowserDatabase } from './index.js';
@@ -114,6 +115,26 @@ export class BrowserArchiveOwner implements ArchiveApiPort {
     });
     await this.database().refreshArchiveScope();
     return this.recoveryOnly() ? { ...receipt, restartRequired: true } : receipt;
+  }
+  async recover(id: string, expected: ArchiveRecovery) {
+    if (this.recoveryOnly())
+      throw new ArchiveError(
+        409,
+        'Restart Brew before recovering in this browser. Undo remains available in recovery.',
+      );
+    const receipt = await this.database().archiveOperation<ArchiveReceipt>({
+      kind: 'recover',
+      id,
+      expected,
+    });
+    await this.database().refreshArchiveScope();
+    return this.recoveryOnly() ? { ...receipt, restartRequired: true } : receipt;
+  }
+  async repair(id: string, epoch: string) {
+    if (this.recoveryOnly())
+      throw new ArchiveError(409, 'Restart Brew before recovering in this browser.');
+    await this.database().archiveOperation({ kind: 'repair', id, epoch });
+    await this.database().refreshArchiveScope();
   }
   async status(id: string) {
     const receipt = await this.database().archiveOperation<ArchiveReceipt | null>({

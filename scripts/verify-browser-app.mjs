@@ -175,6 +175,22 @@ try {
       assert.deepEqual((await api(page, '/api/browser/start', 'POST')).value, initial.value);
       assert.equal((await api(page, '/api/articles?limit=50')).value.items.length, 13);
       report.checks.push('cold start, real samples, original images, capabilities and idempotence');
+      assert.equal(caps.value.libraryTransfer.recovery, 1);
+      await page.evaluate(() =>
+        localStorage.setItem('brew:client-transfer', '{unreadable browser recovery'),
+      );
+      await page.reload();
+      const repairHere = page.getByRole('button', { name: 'Recover in this browser', exact: true });
+      await expect(repairHere).toBeEnabled();
+      await Promise.all([page.waitForEvent('load'), repairHere.click()]);
+      await expect(page.getByRole('button', { name: 'Import', exact: true })).toBeEnabled();
+      assert.equal(await page.evaluate(() => localStorage.getItem('brew:client-transfer')), null);
+      assert.equal((await api(page, '/api/articles?limit=50')).value.items.length, 13);
+      await page.goto(origin + prefix + '#/b/1/1');
+      await page.getByRole('heading', { name: 'Morning', exact: true }).waitFor();
+      report.checks.push(
+        'explicit recovery of unreadable origin coordination through the real browser owner, with SQL preserved',
+      );
       for (const theme of ['light', 'dark']) {
         await page.evaluate(
           (theme) => (document.documentElement.dataset.resolvedTheme = theme),

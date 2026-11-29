@@ -51,6 +51,8 @@ export default {
             'confirm',
             'undo',
             'acknowledge',
+            'recover',
+            'repair',
             'status',
             'recent',
             'previous',

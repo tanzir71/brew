@@ -9,6 +9,7 @@ export interface ArchiveClientBinding {
   before?: string;
   after?: string;
   acknowledged?: string;
+  recoveryOnly?: boolean;
 }
 export type { ArchiveClientConfirmation } from '../../core/src/archive.js';
 export const clientStateReference = (value: unknown) => {
@@ -86,6 +87,45 @@ export const sameClientStateSql = stateComparison(sameBytes);
 const portableBytes = `json_extract(a.manifest_json,'$.recovery')=1 AND json_extract(b.manifest_json,'$.recovery')=1 AND coalesce(json_extract(a.manifest_json,'$.stream.previous'),'')!='session:brew:saved-search-undo' AND json_extract(b.manifest_json,'$.stream.previous')='session:brew:saved-search-undo' AND json_extract(a.manifest_json,'$.entries')+1=json_extract(b.manifest_json,'$.entries') AND json_extract(a.manifest_json,'$.bytes')<json_extract(b.manifest_json,'$.bytes') AND (SELECT count(*) FROM __brew_archive_cells WHERE job_id=ids.left_id)=(json_extract(a.manifest_json,'$.bytes')+${archiveCellBytes - 1})/${archiveCellBytes} AND (SELECT count(*) FROM __brew_archive_cells WHERE job_id=ids.right_id)=(json_extract(b.manifest_json,'$.bytes')+${archiveCellBytes - 1})/${archiveCellBytes} AND NOT EXISTS(SELECT 1 FROM __brew_archive_cells x WHERE x.job_id=ids.left_id AND x.part*${archiveCellBytes}<json_extract(a.manifest_json,'$.bytes')-2 AND NOT EXISTS(SELECT 1 FROM __brew_archive_cells y WHERE y.job_id=ids.right_id AND y.table_name=x.table_name AND y.position=x.position AND y.column_position=x.column_position AND y.part=x.part AND substr(y.data,1,min(length(x.data),json_extract(a.manifest_json,'$.bytes')-2-x.part*${archiveCellBytes}))=substr(x.data,1,min(length(x.data),json_extract(a.manifest_json,'$.bytes')-2-x.part*${archiveCellBytes}))))`;
 /** Undo may restore exact local strings without copying another tab's session Undo. */
 export const sameUndoClientStateSql = stateComparison(`(${sameBytes}) OR (${portableBytes})`);
+/** Retire already-admitted reviews without ever deleting/replacing their cancellation nonce. */
+export function retireClientReviewsStatements(epoch: string, now: number): ClientStateStatement[] {
+  const pending = "kind='import' AND state IN ('ready','uploading') AND epoch=?";
+  return [
+    {
+      sql: `DELETE FROM __brew_archive_jobs WHERE id IN (SELECT undo_id FROM __brew_archive_jobs WHERE ${pending})`,
+      values: [epoch],
+    },
+    {
+      sql: `DELETE FROM __brew_archive_rows WHERE job_id IN (SELECT id FROM __brew_archive_jobs WHERE ${pending})`,
+      values: [epoch],
+    },
+    {
+      sql: `UPDATE __brew_archive_jobs SET kind='export',state='complete',manifest_json=?,counts_json='{}',undo_id=NULL,expires_at=? WHERE ${pending}`,
+      values: ['{"format":"brew-archive-cancelled"}', now + 86400000, epoch],
+    },
+  ];
+}
+export const currentClientRepairSql = `EXISTS(SELECT 1 FROM __brew_library_identity i WHERE i.id=1 AND i.epoch=? AND NOT EXISTS(SELECT 1 FROM __brew_archive_jobs j WHERE j.kind='import' AND j.state IN ('complete','undone') AND j.epoch=i.epoch AND json_type(j.manifest_json,'$.client')='object' AND json_extract(j.manifest_json,'$.client.acknowledged') IS NULL))`;
+export const clientRepairManifest = '{"format":"brew-browser-repair"}';
+export function repairClientStatements(
+  id: string,
+  epoch: string,
+  now: number,
+): ClientStateStatement[] {
+  return [
+    ...retireClientReviewsStatements(epoch, now),
+    {
+      sql: "UPDATE __brew_archive_jobs SET manifest_json=json_set(manifest_json,'$.recoveryOnly',json('true')),expires_at=min(expires_at,?) WHERE kind='import' AND state IN ('complete','undone') AND epoch=?",
+      values: [now, epoch],
+    },
+    {
+      sql: "INSERT INTO __brew_archive_jobs(id,kind,state,created_at,expires_at,epoch,manifest_json,counts_json) VALUES(?,'export','complete',?,?,?,?,'{}')",
+      values: [id, now, now + 86400000, epoch, clientRepairManifest],
+    },
+  ];
+}
+/** Cancellation and repair nonces remain reserved while their namespace is current. */
+export const retainedClientControlSql = `kind='export' AND coalesce(json_extract(manifest_json,'$.format'),'') IN ('brew-archive-cancelled','brew-client-undo-cancelled','brew-browser-repair') AND epoch=(SELECT epoch FROM __brew_library_identity WHERE id=1)`;
 export function sameClientState(sql: ArchiveSql, a: string, b: string, allowPortable = false) {
   return (
     sql.all<{ same: number }>(

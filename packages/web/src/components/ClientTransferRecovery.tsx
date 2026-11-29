@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Button, Wordmark } from './controls';
+import { Badge } from './Badge';
 import { clientTransferKey, readClientIntent, type ClientTransferIntent } from '../archive/intent';
 import { useCapabilities } from '../hooks/useCapabilities';
 import type { ArchiveReceipt } from '../../../core/src/archive';
@@ -50,11 +51,20 @@ export function ClientTransferRecovery({ children }: { children: ReactNode }) {
       : '/api/archive';
   const execute = useCallback(
     async (
-      action: 'retry' | 'undo' | 'cancel' | 'download' | 'imported' | 'preferences',
+      action:
+        | 'retry'
+        | 'undo'
+        | 'cancel'
+        | 'download'
+        | 'library'
+        | 'current'
+        | 'resume'
+        | 'imported'
+        | 'preferences',
       loaded?: typeof import('../archive/recovery'),
     ) => {
       setBusy(true);
-      if (action !== 'download') setFailure('');
+      if (!['download', 'library', 'current'].includes(action)) setFailure('');
       try {
         if (action === 'imported' || action === 'preferences') {
           if (!profile) return;
@@ -74,16 +84,26 @@ export function ClientTransferRecovery({ children }: { children: ReactNode }) {
           return;
         }
         const recovery = loaded ?? (await import('../archive/recovery'));
-        if (action === 'retry') await recovery.recoverClientTransfer(state.intent ?? undefined);
+        if (action === 'current') recovery.downloadCurrentBrowserData();
+        else if (action === 'library' && state.intent)
+          await recovery.downloadPreviousLibrary(base, state.intent.id);
+        else if (action === 'resume') {
+          const { archiveRequest } = await import('../archive/client');
+          const offered = await archiveRequest<ArchiveReceipt | null>(base + '/recent');
+          if (offered?.clientState) await recovery.resumeClientRecovery(base, offered);
+          else await recovery.repairClientCoordination(base);
+        } else if (action === 'retry') await recovery.recoverClientTransfer();
         else if (action === 'undo') await recovery.undoInterruptedClientTransfer();
         else if (action === 'cancel') await recovery.cancelClientTransfer();
+        else if (remoteReceipt && !state.intent)
+          await recovery.downloadPreviousLibrary(base, remoteReceipt.id);
         else
           await recovery.downloadPendingPrevious(
             state.intent ??
               (remoteReceipt ? recovery.recoveryIntent(base, remoteReceipt) : undefined),
           );
       } catch (error) {
-        if (action !== 'download')
+        if (!['download', 'library', 'current'].includes(action))
           setObsolete(
             error instanceof Error && 'code' in error && error.code === 'brew_transfer_obsolete',
           );
@@ -97,21 +117,23 @@ export function ClientTransferRecovery({ children }: { children: ReactNode }) {
     [state.intent, remoteReceipt, profile, base],
   );
   useEffect(() => {
-    if (state.intent || state.error || checked || capabilities.isPending || protocol !== 1) return;
+    if (state.intent || checked || capabilities.isPending || protocol !== 1) return;
     let active = true;
     void (async () => {
       const { archiveRequest } = await import('../archive/client');
       const receipt = await archiveRequest<ArchiveReceipt | null>(base + '/recent');
       if (!active) return;
-      if (receipt?.clientState?.pending) {
-        // Another browser has no origin intent or confirmation-time backup for this profile.
-        // Preserve its local data rather than adopting another profile's recovery snapshots.
+      if (receipt?.clientState && (receipt.clientState.pending || current().error)) {
         setRemoteReceipt(receipt);
         setState({
           intent: null,
           error:
-            'A library transfer is waiting in the browser that started it. Finish recovery there, then check again here. Your browser data has been kept.',
+            current().error ||
+            'A library transfer is waiting for browser recovery. Your browser data has been kept.',
         });
+      } else if (current().error) {
+        setRemoteReceipt(receipt);
+        setState(current());
       } else {
         const epoch = capabilities.libraryEpoch;
         if (!epoch)
@@ -221,7 +243,7 @@ export function ClientTransferRecovery({ children }: { children: ReactNode }) {
       <h1>
         {profile
           ? 'This library has changed'
-          : remoteReceipt
+          : remoteReceipt || current().error
             ? 'Library transfer needs attention'
             : 'Finishing library transfer'}
       </h1>
@@ -229,12 +251,47 @@ export function ClientTransferRecovery({ children }: { children: ReactNode }) {
         {profile
           ? 'Choose the browser data to use with this library. Brew saves a local recovery copy of your current browser data before changing it.'
           : remoteReceipt
-            ? 'Finish this transfer in its original browser before opening the library here.'
-            : 'Brew is restoring this browser’s saved searches and settings before opening the library.'}
+            ? 'Finish this transfer in its original browser, or recover here. Recovering here keeps the current library, cancels pending reviews and ends this import’s Undo window. Brew first saves a copy of this browser’s data.'
+            : current().error
+              ? 'The browser’s transfer details cannot be read. Recovering here keeps its current library and browser data, cancels pending reviews and closes earlier Undo. Brew first saves a copy of this browser’s data.'
+              : 'Brew is restoring this browser’s saved searches and settings before opening the library.'}
       </p>
-      {profile && (
+      {(profile ||
+        (!state.intent && (remoteReceipt || current().error)) ||
+        (state.intent && failure)) && (
         <div>
-          {profile.receipt?.clientState && (
+          {!profile && (remoteReceipt || current().error || failure) && (
+            <>
+              <Button
+                data-brew-action="recover-library-in-this-browser"
+                disabled={
+                  busy ||
+                  capabilities.data?.libraryTransfer?.recovery !== 1 ||
+                  remoteReceipt?.restartRequired
+                }
+                onClick={() => void execute('resume')}
+              >
+                Recover in this browser
+              </Button>
+              {state.intent && (
+                <p>
+                  Recovery keeps the current library, cancels pending reviews and closes Undo. This
+                  browser’s data is saved first.
+                </p>
+              )}
+              {capabilities.data?.libraryTransfer?.recovery !== 1 && (
+                <p>
+                  <Badge>Needs update</Badge>{' '}
+                  <a href="https://github.com/tanzir71/brew#readme">Update Brew</a> to recover in
+                  this browser.
+                </p>
+              )}
+              {remoteReceipt?.restartRequired && (
+                <p>Restart Brew before recovering this transfer.</p>
+              )}
+            </>
+          )}
+          {profile?.receipt?.clientState && (
             <Button
               data-brew-action="adopt-imported-browser-data"
               disabled={busy}
@@ -243,18 +300,23 @@ export function ClientTransferRecovery({ children }: { children: ReactNode }) {
               Use imported browser data
             </Button>
           )}
-          <Button
-            data-brew-action="keep-browser-preferences"
-            variant="secondary"
-            disabled={busy}
-            onClick={() => void execute('preferences')}
-          >
-            Keep my display preferences
-          </Button>
-          <p>
-            Keeping display preferences clears saved searches and view settings tied to the previous
-            library. Earlier browser data remains available to download in Where Brew runs.
-          </p>
+          {profile && (
+            <>
+              <Button
+                data-brew-action="keep-browser-preferences"
+                variant="secondary"
+                disabled={busy}
+                onClick={() => void execute('preferences')}
+              >
+                Keep my display preferences
+              </Button>
+              <p>
+                Keeping display preferences clears saved searches and view settings tied to the
+                previous library. Earlier browser data remains available to download in Where Brew
+                runs.
+              </p>
+            </>
+          )}
         </div>
       )}
       {(failure || state.error) && <p role="alert">{failure || state.error}</p>}
@@ -262,6 +324,7 @@ export function ClientTransferRecovery({ children }: { children: ReactNode }) {
         <div>
           <Button
             data-brew-action="retry-library-transfer"
+            variant={remoteReceipt || current().error ? 'secondary' : undefined}
             disabled={busy}
             onClick={() => void execute('retry')}
           >
@@ -279,7 +342,7 @@ export function ClientTransferRecovery({ children }: { children: ReactNode }) {
               </Button>
             </>
           )}
-          {state.intent && (
+          {state.intent && (!['resume', 'repair'].includes(state.intent.kind) || obsolete) && (
             <Button
               data-brew-action={
                 state.intent.kind === 'undo' ? 'cancel-library-undo' : 'cancel-library-import'
@@ -304,9 +367,29 @@ export function ClientTransferRecovery({ children }: { children: ReactNode }) {
               disabled={busy}
               onClick={() => void execute('download')}
             >
-              {state.intent?.kind === 'adopt'
+              {state.intent?.kind === 'adopt' ||
+              state.intent?.kind === 'resume' ||
+              state.intent?.kind === 'repair'
                 ? 'Download previous browser data'
                 : 'Download previous library'}
+            </Button>
+          )}
+          <Button
+            data-brew-action="download-current-browser-data"
+            variant="secondary"
+            disabled={busy}
+            onClick={() => void execute('current')}
+          >
+            Download this browser’s data
+          </Button>
+          {state.intent?.kind === 'resume' && (
+            <Button
+              data-brew-action="download-previous-library-file"
+              variant="secondary"
+              disabled={busy}
+              onClick={() => void execute('library')}
+            >
+              Download previous library
             </Button>
           )}
         </div>
