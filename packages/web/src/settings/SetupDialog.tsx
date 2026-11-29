@@ -5,6 +5,7 @@ import { Badge } from '../components/Badge';
 import { AgentPreferences } from './AgentPreferences';
 import { agentPageHref } from '../agentLocation';
 import { RelaySettings } from './RelaySettings';
+import { AISettings } from './AISettings';
 
 const guides: Record<SetupTopic, { title: string; description: string; steps: string[] }> = {
   outputs: {
@@ -181,6 +182,7 @@ export function SetupDialog({
         ))}
       </ol>
       {topic === 'fetch' && capabilities?.fetch === 'relay' && <RelaySettings />}
+      {topic === 'briefs' && capabilities && <AISettings ai={capabilities.ai} />}
       {topic === 'data' && capabilities?.readState === 'server' && (
         <a className="runs-button" href="/api/opml/export" download data-brew-action="export-opml">
           Export OPML

@@ -12,7 +12,7 @@ export function nodeCapabilities(): Capabilities {
     mcp: 'stdio+http',
     agentAccess: true,
     webmcp: false,
-    ai: { available: [], configured: false },
+    ai: { available: ['byo', 'ollama'], configured: false, enabled: false, state: 'off' },
     readState: 'server',
     publicCopy: true,
     feedPrivacy: true,

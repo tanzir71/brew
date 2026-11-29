@@ -422,6 +422,15 @@ try {
             { once: true },
           );
       });
+      const exportedModel = {
+        enabled: true,
+        provider: 'byo',
+        model: 'portable-model',
+        endpoint: 'https://models.example.test/v1',
+        apiKey: 'private-portable-model-key',
+      };
+      assert.equal((await api(page, '/api/browser/ai', 'PUT', exportedModel)).status, 200);
+      const exportedModelStatus = (await api(page, '/api/capabilities')).value.ai;
       const [downloaded] = await Promise.all([
         page.waitForEvent('download'),
         page.getByRole('button', { name: 'Export .brew file', exact: true }).click(),
@@ -431,6 +440,10 @@ try {
       const archive = Buffer.concat(archiveChunks);
       const native = await inspectNodeArchive(archive);
       const settings = native.rows.tables.find((table) => table.name === 'settings');
+      const savedModel = settings.rows.find(
+        (row) => row[settings.columns.indexOf('key')] === 'ai_provider_settings',
+      );
+      assert.deepEqual(JSON.parse(savedModel[settings.columns.indexOf('value')]), exportedModel);
       const privacyKey = 'newsletter_privacy:feed:' + privacyFeed.id;
       assert(settings.rows.some((row) => row[settings.columns.indexOf('key')] === privacyKey));
       assert.equal(native.manifest.source, 'browser');
@@ -446,6 +459,18 @@ try {
       assert(!portableState.has('brew:relay-token'));
       assert.equal(native.manifest.preferences.theme, 'dark');
       assert.equal(native.counts.articles, 13);
+      assert.equal(
+        (
+          await api(page, '/api/browser/ai', 'PUT', {
+            ...exportedModel,
+            enabled: false,
+            model: 'previous-model',
+            endpoint: 'https://previous-model.example.test/v1',
+            apiKey: 'previous-private-model-key',
+          })
+        ).status,
+        200,
+      );
       await page.evaluate(() => localStorage.setItem('brew:theme', 'light'));
       assert.equal((await api(page, '/api/articles/' + id, 'PATCH', { read: true })).status, 200);
       const chooseArchive = async () => {
@@ -549,6 +574,7 @@ try {
       report.checks.push(
         'private source identity crosses the actual browser archive download and replacement',
       );
+      assert.deepEqual((await api(page, '/api/capabilities')).value.ai, exportedModelStatus);
       const applied = await page.evaluate(
         (keys) => ({
           values: keys.map((key) => localStorage.getItem(key)),
@@ -582,6 +608,14 @@ try {
         transferResult.getByRole('button', { name: 'Undo import', exact: true }).click(),
       ]);
       await expect(transferResult).toContainText('Library import undone.');
+      const undoneModel = (await api(page, '/api/capabilities')).value.ai;
+      assert.equal(undoneModel.state, 'off');
+      assert.equal(undoneModel.model, 'previous-model');
+      assert.equal(undoneModel.endpoint, 'https://previous-model.example.test/v1');
+      assert.equal(undoneModel.hasKey, true);
+      report.checks.push(
+        'private model settings and key cross actual archive replacement and Undo without inference',
+      );
       await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
       const restored = await page.evaluate(
         (keys) => ({

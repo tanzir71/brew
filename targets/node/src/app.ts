@@ -64,6 +64,7 @@ export async function createApp(
     imapClientFactory?: ImapClientFactory;
     logger?: false;
     webmcp?: boolean;
+    ai?: import('../../../packages/core/src/ai-config.js').AIEnvironment | null;
     archiveMaxUploadBytes?: number;
   } = {},
 ): Promise<FastifyInstance> {

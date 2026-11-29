@@ -15,6 +15,15 @@ export interface Capabilities {
   ai: {
     available: Array<'byo' | 'ollama' | 'workers-ai' | 'chrome-builtin'>;
     configured: boolean;
+    enabled?: boolean;
+    state?: 'off' | 'ready' | 'needs-setup';
+    provider?: 'byo' | 'ollama' | 'workers-ai' | 'chrome-builtin';
+    model?: string;
+    message?: string;
+    manage?: boolean;
+    nativeDownload?: boolean;
+    endpoint?: string;
+    hasKey?: boolean;
   };
   readState: 'server' | 'local';
   publicCopy: boolean;
@@ -69,6 +78,16 @@ export function isCapabilities(value: unknown): value is Capabilities {
       oneOf(provider, ['byo', 'ollama', 'workers-ai', 'chrome-builtin']),
     ) &&
     typeof ai.configured === 'boolean' &&
+    (ai.enabled === undefined || typeof ai.enabled === 'boolean') &&
+    (ai.state === undefined || oneOf(ai.state, ['off', 'ready', 'needs-setup'])) &&
+    (ai.provider === undefined ||
+      oneOf(ai.provider, ['byo', 'ollama', 'workers-ai', 'chrome-builtin'])) &&
+    (ai.model === undefined || (typeof ai.model === 'string' && ai.model.length <= 200)) &&
+    (ai.message === undefined || (typeof ai.message === 'string' && ai.message.length <= 500)) &&
+    (ai.manage === undefined || typeof ai.manage === 'boolean') &&
+    (ai.nativeDownload === undefined || typeof ai.nativeDownload === 'boolean') &&
+    (ai.endpoint === undefined || typeof ai.endpoint === 'string') &&
+    (ai.hasKey === undefined || typeof ai.hasKey === 'boolean') &&
     oneOf(value.readState, ['server', 'local']) &&
     typeof value.publicCopy === 'boolean' &&
     (value.feedPrivacy === undefined || typeof value.feedPrivacy === 'boolean') &&

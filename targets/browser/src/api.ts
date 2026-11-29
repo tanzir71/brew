@@ -48,8 +48,12 @@ import { browserRegex } from './regex.js';
 import { isSqliteConstraint } from './errors.js';
 import { browserStartStatus, startBrowserLibrary, type BrowserStart } from './start.js';
 import { inlinePreviewImages } from './preview-images.js';
+import { registerAIRoutes } from '../../../packages/api/src/routes/ai.js';
+import type { AIConfiguration } from '../../../packages/core/src/ai-config.js';
+import type { AIStatus } from '../../../packages/core/src/types/ai.js';
 
 export interface BrowserApiOptions {
+  ai?: AIStatus;
   origin: string;
   assetBase: string;
   timezone: string;
@@ -80,6 +84,7 @@ export class BrowserApi {
     readonly fetching: BrowserFetching,
     notifications: NotificationPort,
     readonly options: BrowserApiOptions,
+    ai?: AIConfiguration,
   ) {
     const clock = { now: () => new Date(), monotonic: () => performance.now() };
     const parser = new Parser();
@@ -94,7 +99,8 @@ export class BrowserApi {
     const articles = new SqlArticles(storage, fetcher, clock.now);
     const events: ApiServices['events'] = { subscribe: () => () => {} };
     this.services = {
-      capabilities: (): Capabilities => ({
+      ai,
+      capabilities: async (): Promise<Capabilities> => ({
         mode: 'browser',
         feedPrivacy: true,
         fetch: 'relay',
@@ -106,7 +112,7 @@ export class BrowserApi {
         mcp: null,
         agentAccess: false,
         webmcp: options.webmcp,
-        ai: { available: [], configured: false },
+        ai: (await ai?.readStatus?.()) ?? ai?.status ?? { available: [], configured: false },
         readState: 'local',
         publicCopy: false,
         outputs: { twins: true, feed: false, webhook: true },
@@ -175,6 +181,26 @@ export class BrowserApi {
     registerArchiveRoutes(app, this.services);
     registerOpenApi(app);
     registerMediaRoutes(app, this.services);
+    registerAIRoutes(app, this.services);
+    app.put('/api/browser/ai', async (c) => {
+      if (!ai?.configure) return c.json({ error: 'Model configuration is unavailable.' }, 501);
+      const origin = c.req.header('origin');
+      if (origin !== options.origin || c.req.header('sec-fetch-site') === 'cross-site')
+        return c.json({ error: 'Configure the model from this browser’s settings.' }, 403);
+      if (c.req.header('content-type')?.split(';')[0] !== 'application/json')
+        return c.json({ error: 'Use a JSON request.' }, 400);
+      try {
+        return c.json(await ai.configure(await c.req.json()));
+      } catch {
+        return c.json(
+          {
+            error:
+              'Could not save model settings. Check the provider, endpoint and model, then retry.',
+          },
+          400,
+        );
+      }
+    });
     app.get('/api/capabilities', async (c) => c.json(await this.services.capabilities()));
     app.get('/api/health', (c) => c.json({ ok: true }));
     app.get('/api/browser/start', async (c) => c.json(await browserStartStatus(this)));

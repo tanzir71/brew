@@ -48,6 +48,9 @@ payload<{ mcp: null }>('/api/capabilities').mcp = null;
 // A tab-local canned demo has no SQLite library for the publishing CLI to read.
 payload<{ publicCopy: boolean }>('/api/capabilities').publicCopy = false;
 payload<{ feedPrivacy?: boolean }>('/api/capabilities').feedPrivacy = false;
+payload<{ ai: { available: string[]; configured: boolean; state: string } }>(
+  '/api/capabilities',
+).ai = { available: [], configured: false, state: 'off' };
 const previewStorage: BrewPreviewStoragePort = {
   nextIssueNumber: async () => {
     const first = firstHistory[0]!;

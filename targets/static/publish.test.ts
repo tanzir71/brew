@@ -37,6 +37,23 @@ async function publicFiles(root: string): Promise<string[]> {
 
 it('builds every public format and real Pagefind artifacts without changing the private library or exposing private data', async () => {
   const { options } = await fixture();
+  const privateLibrary = new Database(options.database);
+  try {
+    privateLibrary
+      .prepare('INSERT INTO settings(key,value) VALUES(?,?)')
+      .run(
+        'ai_provider_settings',
+        JSON.stringify({
+          enabled: true,
+          provider: 'byo',
+          model: 'private-model',
+          endpoint: 'https://models.example.test/v1',
+          apiKey: 'private-owner-model-key',
+        }),
+      );
+  } finally {
+    privateLibrary.close();
+  }
   const before = await fs.readFile(options.database);
   const result = await publishLibrary(options, runtime);
   expect(result).toMatchObject({ brews: 1, issues: 5 });
@@ -63,6 +80,7 @@ it('builds every public format and real Pagefind artifacts without changing the 
     const bytes = await fs.readFile(path.join(options.output, name));
     expect(bytes.subarray(0, 16).toString()).not.toBe('SQLite format 3\0');
     expect(bytes.toString()).not.toContain('vaultsaffron');
+    expect(bytes.toString()).not.toContain('private-owner-model-key');
   }
   const html = await fs.readFile(path.join(options.output, 'b/morning/214.html'), 'utf8');
   expect(html).toContain('One private section isn’t published.');

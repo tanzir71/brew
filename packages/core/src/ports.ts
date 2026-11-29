@@ -1,6 +1,7 @@
 import type { ArticleSummary } from './types/api.js';
 import type { BrewConfig, BrewConfigDraft, BrewItem, BrewSnapshot } from './types/legacy-brew.js';
 import type { RuleAction, RuleDraft, RuleLogRecord, RuleRecord } from './types/rules.js';
+export type { AIPort } from './types/ai.js';
 
 export interface ClockPort {
   now(): Date;

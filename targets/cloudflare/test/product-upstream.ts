@@ -38,6 +38,20 @@ export default {
       return new Response(null, { status: 204 });
     }
     calls.push(path);
+    if (path === '/v1/chat/completions') {
+      const body = await request.json();
+      emails.push({
+        url: request.url,
+        authorization: request.headers.get('authorization'),
+        agent: request.headers.get('user-agent'),
+        key: null,
+        assertion: request.headers.get('cf-access-jwt-assertion'),
+        body,
+      });
+      return Response.json({
+        choices: [{ finish_reason: 'stop', message: { content: 'Brew model ready.' } }],
+      });
+    }
     if (path === '/emails') {
       emails.push({
         url: request.url,

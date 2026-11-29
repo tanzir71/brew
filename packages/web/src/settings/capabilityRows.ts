@@ -1,5 +1,6 @@
 import type { Capabilities } from '@brew/core/types/capabilities';
 import type { BadgeTone } from '../components/Badge';
+import { providerNames } from './aiProviders';
 
 export type SetupTopic =
   'newsletters' | 'delivery' | 'apps' | 'agents' | 'briefs' | 'data' | 'fetch' | 'outputs';
@@ -119,10 +120,12 @@ export function capabilityRows(capabilities?: Capabilities, failed = false): Cap
       id: 'briefs',
       title: 'Briefs (AI summaries)',
       description: capabilities?.ai.configured
-        ? 'Summaries cite the articles in your Brew'
+        ? capabilities.ai.provider && capabilities.ai.model
+          ? `${providerNames[capabilities.ai.provider]} · ${capabilities.ai.model}`
+          : 'Summaries cite the articles in your Brew'
         : 'Off by default · choose a model to use Briefs',
       ...(capabilities?.ai.configured
-        ? ready
+        ? { ...ready, setup: 'Choose' as const }
         : { ...setup('Needs a model'), setup: 'Choose' as const }),
     },
     {

@@ -31,6 +31,7 @@ export interface NodeRuntimeOptions {
   startPoller?: boolean;
   serveWeb?: boolean;
   webmcp?: boolean;
+  ai?: import('../../../packages/core/src/ai-config.js').AIEnvironment | null;
   archives?: ArchiveApiPort;
   log: Pick<FastifyBaseLogger, 'warn' | 'error'>;
 }

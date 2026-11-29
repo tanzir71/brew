@@ -22,6 +22,7 @@ import { NodeActionStorage } from './action-storage.js';
 import { NodeAgentAccess } from './agent-access.js';
 import { NodeReaderAccess } from './reader-access.js';
 import { NodeReaderSyncStorage } from './reader-sync-storage.js';
+import { configureAI, type AIEnvironment } from '../../../../packages/core/src/ai-config.js';
 
 export function nodeApiServices(
   database: BrewDatabase,
@@ -36,10 +37,16 @@ export function nodeApiServices(
     inboundEmail?: InboundEmailPort;
     inboundMail?: Capabilities['inboundMail'];
     webmcp?: boolean;
+    ai?: AIEnvironment | null;
   } = {},
 ): ApiServices {
   const clock = options.clock;
   const now = clock ? () => clock.now() : undefined;
+  const ai = configureAI(
+    options.ai === null ? {} : (options.ai ?? process.env),
+    ['byo', 'ollama'],
+    fetcher,
+  );
   const actionStorage = new NodeActionStorage(database, options.clock, fetcher, (article) =>
     broker.publish('notification', article),
   );
@@ -51,6 +58,7 @@ export function nodeApiServices(
     () => broker.publish('reader:sync', {}),
   );
   return {
+    ai,
     archives: options.archives,
     readerSync: { access: readerAccess, storage: readerSync },
     actions,
@@ -59,6 +67,7 @@ export function nodeApiServices(
     newsletters: new NewsletterLibrary(database, options.clock),
     capabilities: () => ({
       ...nodeCapabilities(),
+      ai: ai.status,
       readerApi: readerAccess.status().enabled,
       webmcp: options.webmcp === true,
       emailDelivery: options.outboundMail?.kind ?? null,

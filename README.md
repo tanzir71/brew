@@ -26,11 +26,16 @@ opt-in frozen issues, text twins, feeds, archive and local Pagefind search.
 Newsletters and private sections are excluded. The [publishing guide](docs/static-publishing.md)
 includes a weekday/manual GitHub Action and a separate public RSS cache.
 
-Cloudflare's Worker target and the resumable `brew-reader@0.1.1` deployment CLI
+Cloudflare's Worker target and the resumable `brew-reader@0.1.2` deployment CLI
 are available. See [installation](docs/cloudflare-install.md) and
 [runtime limits](docs/cloudflare.md). Run `npx brew-reader deploy cloudflare`
 with Node 22.12+ to deploy your own instance; the package includes the actual
 Worker/WASM, web assets and canonical migrations.
+
+Current-source builds also provide opt-in BYO, Ollama, Workers AI and browser-native model
+connections, with status and an explicit connection test in Where Brew runs. Connections stay
+off by default. Cited Brief generation and its cache remain in progress. See the
+[model connection guide](docs/ai-providers.md) for setup and credential storage.
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https%3A%2F%2Fgithub.com%2Ftanzir71%2Fbrew%2Ftree%2Fmain)
 
@@ -85,8 +90,8 @@ default landing page takes effect the next time you open the root URL.
 
 ### Prerequisites
 
-| Tool        | Why        | Get it                     |
-| ----------- | ---------- | -------------------------- |
+| Tool        | Why                                                   | Get it                     |
+| ----------- | ----------------------------------------------------- | -------------------------- |
 | Node.js 22+ | Development and builds (including Cloudflare tooling) | <https://nodejs.org> (LTS) |
 
 The compiled Node server still supports Node.js 20+. Cloudflare's development
@@ -550,7 +555,6 @@ The remaining client-state portability audit is still in development.
 - **Port already in use** → something else owns 4400/4401; stop it or change ports.
 - **Feeds not refreshing** → check the server terminal for fetch errors; some feeds rate-limit aggressively.
 - **Started fresh unexpectedly** → the app looks for `./data/brew.db` relative to where it runs; check `BREW_DB_PATH` and your working directory.
-
 
 Node outbound delivery is documented in [docs/outbound-delivery.md](docs/outbound-delivery.md).
 Set SMTP connection settings or `BREW_RESEND_API_KEY`/`BREW_RESEND_FROM`, plus `BREW_PUBLIC_URL`, then restart the Node

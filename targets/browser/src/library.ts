@@ -12,6 +12,9 @@ import { registerLibraryEpoch } from '../../../packages/api/src/library-epoch.js
 import type { ArchiveReceipt } from '../../../packages/core/src/archive.js';
 import { BrowserArchiveOwner } from './archive-owner.js';
 import { localHttpRequest } from './http-request.js';
+import { BrowserAIController } from './ai-controller.js';
+import { BrowserSqlStorage } from './sql-storage.js';
+import type { ChromeLanguageModel } from './ai.js';
 
 export interface BrowserLibraryOptions extends OpenOptions {
   assetBase?: string;
@@ -36,6 +39,7 @@ export class BrowserLibrary {
   private resumeTimer: ReturnType<typeof setTimeout> | undefined;
   private archiveApp: ReturnType<typeof createApiBase>;
   private dead = false;
+  private ai?: BrowserAIController;
   private wake = () => {
     if (document.visibilityState !== 'hidden') this.background();
   };
@@ -73,12 +77,16 @@ export class BrowserLibrary {
     worker.onmessage = async ({ data }: MessageEvent<LibraryReply | WorkerRequest>) => {
       if ('kind' in data) {
         try {
+          if (data.kind === 'ai' && (worker !== this.worker || this.changing || this.dead))
+            throw new Error('The model connection was retired.');
           if (data.kind === 'notify' && !options.notifications)
             throw new Error('Enable browser notifications before using a notify rule.');
           const value =
             data.kind === 'sql'
               ? await storage.execute(data.queries)
-              : await options.notifications?.notify(data.article);
+              : data.kind === 'ai'
+                ? await this.ai!.run(data.operation)
+                : await options.notifications?.notify(data.article);
           worker.postMessage({ kind: 'reply', id: data.id, ok: true, value });
         } catch (error) {
           worker.postMessage({
@@ -121,6 +129,11 @@ export class BrowserLibrary {
     }
   }
   private async initializeRuntime() {
+    this.ai = new BrowserAIController(
+      new BrowserSqlStorage((queries) => this.storage.execute(queries)),
+      (globalThis as typeof globalThis & { LanguageModel?: ChromeLanguageModel }).LanguageModel,
+    );
+    const ai = await this.ai.initialize();
     await this.request<RelayStatus>({
       kind: 'initialize',
       options: {
@@ -128,6 +141,7 @@ export class BrowserLibrary {
         assetBase: this.options.assetBase ?? new URL('./', window.location.href).href,
         timezone: this.options.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
         webmcp: this.options.webmcp === true,
+        ai,
         libraryEpoch: this.storage.archiveScope.epoch,
         requireLibraryEpoch: this.storage.archiveScope.requireLibraryEpoch,
       },
@@ -246,6 +260,11 @@ export class BrowserLibrary {
       return Promise.reject(new TypeError('Use a positive feed ID.'));
     return this.cycle(feedId);
   }
+  prepareAI(signal: AbortSignal, progress: (fraction: number) => void) {
+    if (this.closing || this.changing || this.dead || !this.ai)
+      return Promise.reject(new Error('The model connection is closed.'));
+    return this.ai.prepare(signal, progress);
+  }
   async configureRelay(config: RelayConfig | null) {
     if (this.closing || this.changing || this.dead) throw new Error('Browser library is closed.');
     this.worker.postMessage({ kind: 'abort' });
@@ -263,6 +282,7 @@ export class BrowserLibrary {
   }
   private async stopRuntime() {
     if (this.dead) return;
+    this.ai?.close();
     this.worker.postMessage({ kind: 'halt' });
     try {
       await this.request({ kind: 'close' });
@@ -312,6 +332,7 @@ export class BrowserLibrary {
     return receipt!;
   }
   private fail(error: Error) {
+    this.ai?.close();
     this.dead = true;
     this.worker.terminate();
     clearInterval(this.timer);

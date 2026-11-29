@@ -11,6 +11,7 @@ import type { BrowserStart } from '../src/start';
 import { connectBrowserHttp } from './bridge';
 import { navigationLinks } from '../../../packages/web/src/navigationHref';
 import { libraryEpochFetch } from '../../../packages/web/src/libraryEpochFetch';
+import { aiConnection } from '../../../packages/web/src/aiConnection';
 import {
   browserBase,
   browserHref,
@@ -69,6 +70,7 @@ async function open() {
       disconnect = await connectBrowserHttp(current, browserBase);
       performance.mark('brew:connection-ready');
       library = current;
+      aiConnection.prepare = (signal, progress) => current.prepareAI(signal, progress);
       return current;
     } catch (error) {
       await current.close();

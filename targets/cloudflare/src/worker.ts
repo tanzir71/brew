@@ -40,8 +40,12 @@ import { CloudflareQueryBudget } from './query-budget.js';
 import { resendMailFromEnv } from '../../../packages/core/src/resend-mail.js';
 import { cloudflareArchivePort } from './archive-api.js';
 import { cloudflareArchiveUploadLimit } from './archive-journal.js';
+import { configureAI, type AIEnvironment } from '../../../packages/core/src/ai-config.js';
+import { WorkersAIPort, type WorkersAIBinding } from './ai.js';
+import { AIError } from '../../../packages/core/src/types/ai.js';
 
-export interface CloudflareWorkerEnv {
+export interface CloudflareWorkerEnv extends AIEnvironment {
+  AI?: WorkersAIBinding;
   DB: D1Database;
   IMAGES: R2Bucket;
   ASSETS: { fetch: typeof fetch };
@@ -115,6 +119,11 @@ export function createCloudflareWorker<E extends CloudflareWorkerEnv = Cloudflar
       throw new CloudflareArchiveQuiet('Scheduled work waits for the library Undo window.');
     const storage = new CloudflareStorage(env.DB, queryBudget, libraryScope);
     const outboundMail = resendMailFromEnv(env, network.fetch);
+    const ai = configureAI(env, ['byo', 'workers-ai'], network.fetch, (provider, model) => {
+      if (provider !== 'workers-ai' || !env.AI)
+        throw new AIError('configuration', 'Add a Workers AI binding named AI and redeploy.');
+      return new WorkersAIPort(env.AI, model);
+    });
     if (initialize) {
       await upgradeLegacyCompositions(storage);
       await initializeInboundAddress(storage, env.BREW_INBOUND_ADDRESS);
@@ -141,7 +150,7 @@ export function createCloudflareWorker<E extends CloudflareWorkerEnv = Cloudflar
         mcp: 'http',
         agentAccess: true,
         webmcp: env.BREW_WEBMCP === '1',
-        ai: { available: [], configured: false },
+        ai: ai.status,
         readState: 'server',
         publicCopy: false,
         feedPrivacy: true,
@@ -158,7 +167,7 @@ export function createCloudflareWorker<E extends CloudflareWorkerEnv = Cloudflar
         },
       }),
     });
-    return { library, storage, identity };
+    return { library: { ...library, ai }, storage, identity };
   }
   return {
     async fetch(request: Request, env: E): Promise<Response> {

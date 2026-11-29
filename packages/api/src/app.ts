@@ -4,6 +4,7 @@ import type { ApiServices } from './ports.js';
 import { createApiBase } from './api-base.js';
 export { securityHeaders } from './api-base.js';
 import { registerInstanceRoutes } from './routes/instance.js';
+import { registerAIRoutes } from './routes/ai.js';
 
 import { registerSourceRoutes } from './routes/sources.js';
 import { registerFeedRoutes } from './routes/feeds.js';
@@ -70,6 +71,7 @@ export function createApi(
   registerNewsletterRoutes(app, services);
   registerMcpRoutes(app, options.mcp, services.outputBaseUrl, services.agentAccess);
   registerInstanceRoutes(app, services);
+  registerAIRoutes(app, services);
   registerArchiveRoutes(app, services);
   registerStagedArchiveRoutes(app, services.stagedArchives);
   registerOpenApi(app);

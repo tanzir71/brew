@@ -4,22 +4,33 @@ import { BrowserSqlStorage } from './sql-storage.js';
 import { BrowserApi } from './api.js';
 import type { QueryResult } from './protocol.js';
 import type { LibraryOperation, WorkerReply, WorkerRequest } from './library-protocol.js';
+import type { AIConfiguration } from '../../../packages/core/src/ai-config.js';
+import type { AIResult, AIStatus } from '../../../packages/core/src/types/ai.js';
+import { AIError } from '../../../packages/core/src/types/ai.js';
 
 let nextId = 0;
 const pending = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>();
 function request<T>(
   value:
     | Omit<Extract<WorkerRequest, { kind: 'sql' }>, 'id'>
-    | Omit<Extract<WorkerRequest, { kind: 'notify' }>, 'id'>,
+    | Omit<Extract<WorkerRequest, { kind: 'notify' }>, 'id'>
+    | Omit<Extract<WorkerRequest, { kind: 'ai' }>, 'id'>,
 ): Promise<T> {
   return new Promise((resolve, reject) => {
     const id = ++nextId;
     const timer =
-      value.kind === 'notify'
-        ? setTimeout(() => {
-            pending.delete(id);
-            reject(new Error('Browser notification did not acknowledge delivery.'));
-          }, 10_000)
+      value.kind !== 'sql'
+        ? setTimeout(
+            () => {
+              pending.delete(id);
+              reject(
+                value.kind === 'ai'
+                  ? new AIError('request', 'The browser model did not respond in time.')
+                  : new Error('Browser notification did not acknowledge delivery.'),
+              );
+            },
+            value.kind === 'ai' ? 35_000 : 10_000,
+          )
         : undefined;
     pending.set(id, {
       resolve: (result) => {
@@ -91,7 +102,36 @@ self.onmessage = ({
           };
           runtime = new BrowserFetching(storage, notifications, data.operation.options.assetBase);
           value = await runtime.initialize();
-          api = new BrowserApi(storage, runtime, notifications, data.operation.options);
+          const ai: AIConfiguration = {
+            status: data.operation.options.ai ?? {
+              available: ['byo'],
+              configured: false,
+              state: 'off',
+            },
+            port: {
+              get provider() {
+                return ai.status.provider ?? 'byo';
+              },
+              get model() {
+                return ai.status.model ?? '';
+              },
+              generate: async ({ signal, ...input }) => {
+                if (signal?.aborted) throw new Error('Model request cancelled.');
+                return request<AIResult>({
+                  kind: 'ai',
+                  operation: { kind: 'generate', request: input },
+                });
+              },
+            },
+            readStatus: async () =>
+              (ai.status = await request<AIStatus>({ kind: 'ai', operation: { kind: 'status' } })),
+            configure: async (value) =>
+              (ai.status = await request<AIStatus>({
+                kind: 'ai',
+                operation: { kind: 'configure', value },
+              })),
+          };
+          api = new BrowserApi(storage, runtime, notifications, data.operation.options, ai);
           break;
         }
         case 'configure':

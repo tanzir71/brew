@@ -30,8 +30,25 @@ const product = createCloudflareWorker<ProductEnv>({
 });
 let mailMode = 'off',
   mailLimit: string | undefined;
+let aiMode = 'off';
+const modelCalls: unknown[] = [];
 const withMail = (env: ProductEnv): ProductEnv => ({
   ...env,
+  BREW_AI_ENABLED: aiMode === 'off' ? undefined : '1',
+  BREW_AI_PROVIDER: aiMode === 'byo' ? 'byo' : 'workers-ai',
+  BREW_AI_MODEL: aiMode === 'byo' ? 'owner-model' : '@cf/meta/llama-3.1-8b-instruct',
+  BREW_AI_ENDPOINT: 'https://source.test/v1',
+  BREW_AI_API_KEY: 'private-model-fixture',
+  AI:
+    aiMode === 'missing'
+      ? undefined
+      : {
+          async run(model, input) {
+            modelCalls.push({ model, input });
+            if (aiMode === 'error') throw new Error('private-model-fixture upstream failure');
+            return { response: 'Brew model ready.' };
+          },
+        },
   BREW_RESEND_API_KEY:
     mailMode === 'off'
       ? undefined
@@ -113,6 +130,12 @@ const reviewWorker = {
   },
   async fetch(request: Request, env: ProductEnv): Promise<Response> {
     const path = new URL(request.url).pathname;
+    if (path === '/__review/ai-config') {
+      aiMode = ((await request.json()) as { mode: string }).mode;
+      modelCalls.length = 0;
+      return new Response(null, { status: 204 });
+    }
+    if (path === '/__review/ai-calls') return Response.json(modelCalls);
     if (path === '/__review/archive-quiet') {
       const id = 'f'.repeat(32);
       await env.DB.prepare(

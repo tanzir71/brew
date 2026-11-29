@@ -106,6 +106,10 @@ afterAll(async () => {
   await server.close();
 });
 beforeEach(async () => {
+  await worker.fetch(`${base}/__review/ai-config`, {
+    method: 'POST',
+    body: JSON.stringify({ mode: 'off' }),
+  });
   await worker.fetch(`${base}/__review/mail-config`, {
     method: 'POST',
     body: JSON.stringify({ mode: 'off' }),
@@ -1359,3 +1363,94 @@ it.each(['reject', 'malformed', 'redirect'])(
     expect((await stats()).filter((path) => path === '/webhook')).toHaveLength(1);
   },
 );
+
+it('keeps AI off and owner-only, then uses the actual Worker graph for each explicit provider without disclosing credentials', async () => {
+  const invoke = (headers: Record<string, string> = {}, credential: string | null = owner) =>
+    request(
+      '/api/ai/test',
+      {
+        method: 'POST',
+        headers: { origin: base, 'content-type': 'application/json', ...headers },
+        body: '{}',
+      },
+      credential,
+    );
+  const configure = (mode: string) =>
+    worker.fetch(`${base}/__review/ai-config`, {
+      method: 'POST',
+      body: JSON.stringify({ mode }),
+    });
+  const calls = async () => (await worker.fetch(`${base}/__review/ai-calls`)).json();
+  expect((await invoke({}, null)).status).toBe(401);
+  expect((await invoke()).status).toBe(503);
+  expect(((await (await request('/api/capabilities')).json()) as Capabilities).ai).toMatchObject({
+    available: ['byo', 'workers-ai'],
+    configured: false,
+    enabled: false,
+    state: 'off',
+  });
+  expect(await calls()).toEqual([]);
+  for (const mode of ['workers', 'byo']) {
+    await configure(mode);
+    const ai = ((await (await request('/api/capabilities')).json()) as Capabilities).ai;
+    expect(ai).toMatchObject({
+      configured: true,
+      enabled: true,
+      state: 'ready',
+      provider: mode === 'byo' ? 'byo' : 'workers-ai',
+    });
+    expect(JSON.stringify(ai)).not.toMatch(/private-model-fixture|source\.test/);
+    expect((await invoke({ origin: 'https://attacker.test' })).status).toBe(403);
+    expect((await invoke({ 'sec-fetch-site': 'cross-site' })).status).toBe(403);
+    expect((await invoke({ 'content-type': 'text/plain' })).status).toBe(400);
+    expect(await calls()).toEqual([]);
+    const result = await invoke();
+    expect(result.status, await result.clone().text()).toBe(200);
+    expect(result.headers.get('cache-control')).toBe('private, no-store');
+    expect(await result.json()).toEqual({ ok: true, provider: ai.provider, model: ai.model });
+    const messages = [
+      { role: 'system', content: 'Return only the sentence: Brew model ready.' },
+      { role: 'user', content: 'Check this model connection. No articles are included.' },
+    ];
+    if (mode === 'workers')
+      expect(await calls()).toEqual([
+        { model: ai.model, input: { messages, stream: false, temperature: 0, max_tokens: 32 } },
+      ]);
+    else {
+      const requests = await (
+        await env.UPSTREAM.fetch('https://source.test/__review/emails')
+      ).json();
+      expect(requests).toMatchObject([
+        {
+          authorization: 'Bearer private-model-fixture',
+          assertion: null,
+          body: {
+            model: 'owner-model',
+            messages,
+            stream: false,
+            store: false,
+            max_completion_tokens: 32,
+          },
+        },
+      ]);
+    }
+  }
+  await configure('missing');
+  expect(((await (await request('/api/capabilities')).json()) as Capabilities).ai).toMatchObject({
+    configured: false,
+    state: 'needs-setup',
+    message: 'Add a Workers AI binding named AI and redeploy.',
+  });
+  expect((await invoke()).status).toBe(503);
+  await configure('error');
+  const rejected = await invoke();
+  expect(rejected.status).toBe(503);
+  expect(await rejected.text()).not.toContain('private-model-fixture');
+  expect(
+    (
+      await env.DB.prepare(
+        "SELECT key,value FROM settings WHERE key LIKE '%ai%' OR value LIKE '%private-model-fixture%'",
+      ).all()
+    ).results,
+  ).toEqual([]);
+});
