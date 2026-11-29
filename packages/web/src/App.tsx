@@ -154,12 +154,12 @@ function AppContent() {
     >
       <nav
         aria-label="Library"
-        className="flex h-16 items-center justify-between border-b border-line px-8"
+        className="flex min-h-16 flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3 md:h-16 md:flex-nowrap md:px-8 md:py-0"
       >
         <a href={agentPageHref('/')} aria-label="Brew home">
           <Wordmark />
         </a>
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 basis-full flex-wrap items-center gap-3 md:basis-auto md:flex-nowrap">
           <label className="sr-only" htmlFor="global-search">
             Search library
           </label>
@@ -177,7 +177,7 @@ function AppContent() {
                 );
             }}
             placeholder="Search  /"
-            className="rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm"
+            className="w-full min-w-0 rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm md:w-auto"
           />
           <a className="brew-compact-control" href={agentPageHref('/?view=reader&scope=all')}>
             Reader

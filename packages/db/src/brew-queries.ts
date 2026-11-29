@@ -6,6 +6,7 @@ import type { BrewConfig as Composition } from '../../core/src/types/brew.js';
 import type { BrewConfig, BrewArticleState } from '../../core/src/types/legacy-brew.js';
 import type { brewConfigs } from './schema.js';
 import type { SqlQuery } from './reader-queries.js';
+import { privateNewsletterSql } from './feed-privacy.js';
 
 export type BrewConfigRow = Omit<typeof brewConfigs.$inferSelect, 'createdAt'> & {
   createdAt: number | Date;
@@ -63,6 +64,7 @@ export function brewComposition(row: BrewConfigRow): Composition {
   };
 }
 export type BrewCandidateRow = Omit<BrewCandidate, 'content'> & {
+  privateNewsletter?: boolean;
   feedKind: string;
   cleaningJson: string | null;
 };
@@ -121,14 +123,15 @@ export function compositionItemsQuery(query: BrewItemQuery): SqlQuery | null {
     params.push(compileFtsQuery(query.searchQuery)!);
   }
   return {
-    sql: `SELECT f.kind AS feedKind,a.cleaning_json AS cleaningJson,a.id,a.title,a.url,coalesce(a.author,'') AS author,a.feed_id AS feedId,f.title AS feed,f.folder_id AS folderId,coalesce(fo.title,'') AS folder,a.summary_html AS summaryHtml,a.image_url AS imageUrl,a.published_at AS publishedAt,a.read_at AS readAt,coalesce(a.full_text_html,a.content_html,a.summary_html,'') AS body FROM articles a JOIN feeds f ON f.id=a.feed_id LEFT JOIN folders fo ON fo.id=f.folder_id WHERE ${clauses.join(' AND ')}`,
+    sql: `SELECT f.kind AS feedKind,${privateNewsletterSql('f')} AS privateNewsletter,a.cleaning_json AS cleaningJson,a.id,a.title,a.url,coalesce(a.author,'') AS author,a.feed_id AS feedId,f.title AS feed,f.folder_id AS folderId,coalesce(fo.title,'') AS folder,a.summary_html AS summaryHtml,a.image_url AS imageUrl,a.published_at AS publishedAt,a.read_at AS readAt,coalesce(a.full_text_html,a.content_html,a.summary_html,'') AS body FROM articles a JOIN feeds f ON f.id=a.feed_id LEFT JOIN folders fo ON fo.id=f.folder_id WHERE ${clauses.join(' AND ')}`,
     values: params,
   };
 }
 
 export function brewCandidates(rows: BrewCandidateRow[], includeContent = true): BrewCandidate[] {
-  return rows.map(({ feedKind, cleaningJson, ...row }) => ({
+  return rows.map(({ feedKind, cleaningJson, privateNewsletter, ...row }) => ({
     ...row,
+    ...(privateNewsletter ? { privateNewsletter: true } : {}),
     content: includeContent ? articleText(row.body) : '',
     ...(feedKind === 'newsletter'
       ? {

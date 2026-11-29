@@ -118,7 +118,7 @@ export function renderCompositionSection(
       items: selected.slice(0, section.maxItems).map((row) => ({
         id: row.id,
         feedId: row.feedId,
-        sourceKind: row.newsletter ? 'newsletter' : 'rss',
+        sourceKind: row.newsletter || row.privateNewsletter ? 'newsletter' : 'rss',
         ...(row.newsletter ? { newsletter: structuredClone(row.newsletter) } : {}),
         title: row.title,
         url: row.url,

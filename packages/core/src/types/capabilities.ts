@@ -18,6 +18,7 @@ export interface Capabilities {
   };
   readState: 'server' | 'local';
   publicCopy: boolean;
+  feedPrivacy?: boolean;
   outputs?: { twins?: boolean; feed: boolean; webhook: boolean };
   actions?: { undo: boolean };
   limits?: { maxFetchesPerRun?: number };
@@ -70,6 +71,7 @@ export function isCapabilities(value: unknown): value is Capabilities {
     typeof ai.configured === 'boolean' &&
     oneOf(value.readState, ['server', 'local']) &&
     typeof value.publicCopy === 'boolean' &&
+    (value.feedPrivacy === undefined || typeof value.feedPrivacy === 'boolean') &&
     (value.actions === undefined ||
       (record(value.actions) && typeof value.actions.undo === 'boolean')) &&
     (outputs === undefined ||

@@ -146,6 +146,14 @@ export function SetupDialog({
         </button>
       </div>
       <p>{guide.description}</p>
+      {topic === 'newsletters' && capabilities?.feedPrivacy && (
+        <p>
+          For an email-to-feed URL, choose Private email-to-feed newsletter when adding it. For an
+          existing subscription, choose Keep as private newsletter in its feed actions. The label
+          protects older issues and is retained if you delete or re-add the source.{' '}
+          <a href={agentPageHref('/feeds?privateNewsletter=1')}>Add a private newsletter feed</a>
+        </p>
+      )}
       {topic === 'data' && capabilities?.publicCopy && (
         <p>
           Enable Public page in Schedule &amp; delivery, then run brew publish against your SQLite

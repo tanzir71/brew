@@ -4,6 +4,10 @@ import Parser from 'rss-parser';
 import type { FeedCandidate, FeedSummary, FolderSummary } from '@brew/core/types/api.js';
 import type { BrewDatabase } from '../db/database.js';
 import { feeds, folders } from '../db/schema.js';
+import {
+  privateNewsletterSql,
+  markPrivateNewsletterSql,
+} from '../../../../packages/db/src/feed-privacy.js';
 
 type Fetch = typeof globalThis.fetch;
 const parser = new Parser();
@@ -18,12 +22,20 @@ export class FeedService {
 
   listFeeds(): FeedSummary[] {
     const warningThreshold = Date.now() - 7 * 86_400_000;
+    const privateIds = new Set(
+      (
+        this.database.sqlite
+          .prepare(`SELECT id FROM feeds WHERE ${privateNewsletterSql('feeds')}`)
+          .all() as Array<{ id: number }>
+      ).map((row) => row.id),
+    );
     return this.database.db
       .select()
       .from(feeds)
       .orderBy(asc(feeds.title))
       .all()
       .map((feed) => ({
+        ...(privateIds.has(feed.id) ? { privateNewsletter: true as const } : {}),
         id: feed.id,
         folderId: feed.folderId,
         url: feed.url,
@@ -53,8 +65,23 @@ export class FeedService {
     return this.discovery.discover(input);
   }
 
-  async add(url: string, folderId: number | null = null): Promise<FeedSummary> {
-    return this.insertPrepared(await this.prepareAdd(url, folderId));
+  async add(
+    url: string,
+    folderId: number | null = null,
+    privateNewsletter = false,
+  ): Promise<FeedSummary> {
+    const prepared = await this.prepareAdd(url, folderId);
+    return this.database.sqlite.transaction(() => {
+      const feed = this.insertPrepared(prepared);
+      return privateNewsletter ? this.markPrivateNewsletter(feed.id)! : feed;
+    })();
+  }
+  markPrivateNewsletter(id: number): FeedSummary | undefined {
+    if (!Number.isSafeInteger(id) || id < 1) return undefined;
+    return this.database.sqlite.transaction(() => {
+      this.database.sqlite.prepare(markPrivateNewsletterSql).run(id, id, id);
+      return this.listFeeds().find((feed) => feed.id === id);
+    })();
   }
   async prepareAdd(url: string, folderId: number | null = null) {
     return { result: await this.discovery.prepare(url), folderId };
@@ -84,21 +111,7 @@ export class FeedService {
       })
       .returning()
       .get();
-    return {
-      id: inserted.id,
-      folderId: inserted.folderId,
-      url: inserted.url,
-      siteUrl: inserted.siteUrl,
-      title: inserted.title,
-      description: inserted.description,
-      fetchIntervalMinutes: inserted.fetchIntervalMinutes,
-      retentionDays: inserted.retentionDays,
-      lastFetchedAt: null,
-      lastStatus: null,
-      consecutiveFailures: 0,
-      failingSince: null,
-      healthWarning: false,
-    };
+    return this.listFeeds().find((feed) => feed.id === inserted.id)!;
   }
 
   renameFeed(id: number, title: string, folderId?: number | null): FeedSummary | undefined {
@@ -110,25 +123,7 @@ export class FeedService {
       .where(eq(feeds.id, id))
       .returning()
       .get();
-    return (
-      row && {
-        id: row.id,
-        folderId: row.folderId,
-        url: row.url,
-        siteUrl: row.siteUrl,
-        title: row.title,
-        description: row.description,
-        fetchIntervalMinutes: row.fetchIntervalMinutes,
-        retentionDays: row.retentionDays,
-        lastFetchedAt: row.lastFetchedAt?.toISOString() ?? null,
-        lastStatus: row.lastStatus,
-        consecutiveFailures: row.consecutiveFailures,
-        failingSince: row.failingSince?.toISOString() ?? null,
-        healthWarning: Boolean(
-          row.failingSince && row.failingSince.getTime() <= Date.now() - 7 * 86_400_000,
-        ),
-      }
-    );
+    return row ? this.listFeeds().find((feed) => feed.id === id) : undefined;
   }
   deleteFeed(id: number): boolean {
     return this.database.db.delete(feeds).where(eq(feeds.id, id)).run().changes > 0;

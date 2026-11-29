@@ -1,6 +1,8 @@
 export interface HealthResponse { ok: true }
 
 export interface FeedSummary {
+  /** Identified newsletter content is never included in public copies. */
+  privateNewsletter?: true;
   id: number;
   folderId: number | null;
   url: string;

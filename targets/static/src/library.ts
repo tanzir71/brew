@@ -6,6 +6,10 @@ import {
 } from '../../../packages/core/src/brew-public.js';
 import type { BrewConfig, BrewIssue } from '../../../packages/core/src/types/brew.js';
 import { PublishError, slugFor, type PublishedBrew } from './model.js';
+import {
+  privateNewsletterSql,
+  newsletterPrivacyPrefix,
+} from '../../../packages/db/src/feed-privacy.js';
 
 type Row = Record<string, unknown>;
 /** A read-only SQLite snapshot, with no migrations, activation or mutable services. */
@@ -34,15 +38,37 @@ export function readPublicLibrary(
         )
         .all() as Row[];
       const feeds = new Map(
-        (db.prepare('SELECT id,kind FROM feeds').all() as Row[]).map((row) => [
-          Number(row.id),
-          String(row.kind) as 'rss' | 'newsletter',
-        ]),
+        (
+          db
+            .prepare(
+              `SELECT id,CASE WHEN ${privateNewsletterSql('feeds')} THEN 'newsletter' ELSE kind END AS kind FROM feeds`,
+            )
+            .all() as Row[]
+        ).map((row) => [Number(row.id), String(row.kind) as 'rss' | 'newsletter']),
       );
+      // A deleted subscription must not make its older frozen content public.
+      for (const row of db
+        .prepare('SELECT key,value FROM settings WHERE key GLOB ?')
+        .all(newsletterPrivacyPrefix + '*') as Row[]) {
+        const id = Number(String(row.key).slice(newsletterPrivacyPrefix.length));
+        const record = JSON.parse(String(row.value));
+        if (
+          !Number.isSafeInteger(id) ||
+          id < 1 ||
+          !Array.isArray(record.urls) ||
+          record.urls.some((url: unknown) => typeof url !== 'string')
+        )
+          throw new PublishError(
+            'A source privacy record is invalid. Keep this library private and restore a valid record.',
+          );
+        feeds.set(id, 'newsletter');
+      }
       const articles: PublicBrewProvenance['articles'] = new Map(
         (
           db
-            .prepare('SELECT a.id,a.feed_id,f.kind FROM articles a JOIN feeds f ON f.id=a.feed_id')
+            .prepare(
+              `SELECT a.id,a.feed_id,CASE WHEN ${privateNewsletterSql('f')} THEN 'newsletter' ELSE f.kind END AS kind FROM articles a JOIN feeds f ON f.id=a.feed_id`,
+            )
             .all() as Row[]
         ).map((row) => [
           Number(row.id),

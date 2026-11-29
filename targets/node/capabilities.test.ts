@@ -22,6 +22,7 @@ it('reports wired Node capabilities without accepting client mode overrides', as
       ai: { available: [], configured: false },
       readState: 'server',
       publicCopy: true,
+      feedPrivacy: true,
       outputs: { twins: true, feed: true, webhook: true },
       actions: { undo: true },
     });

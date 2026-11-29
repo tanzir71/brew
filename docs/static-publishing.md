@@ -34,11 +34,20 @@ survives article retention; older content without surviving provenance is
 excluded rather than guessed public. Credentials, queries, library files,
 personal read state and private section names are never copied.
 
-An email-to-feed URL added as an ordinary RSS subscription currently has no
-newsletter classification. Keep that Brew private, or exclude its whole section
-with `--private-section`. Do not publish a mixed section containing such a URL.
-The cross-target email-to-feed classification audit remains open; this is not
-yet a claim that the complete M16 privacy criterion is finished.
+When adding an email-to-feed URL, check **Private email-to-feed newsletter** in
+Add source or Manage feeds. For an existing subscription, open its actions in
+Manage feeds and choose **Keep as private newsletter**. The label excludes its
+stories from every retained public issue without changing normal feed fetching
+or article reading. It stays private after deletion, re-subscription and a
+`.brew` library transfer. There is no public override for newsletter sources.
+Native inbound newsletters are identified automatically. An arbitrary RSS URL
+does not reveal whether it contains private mail: identify email-to-feed sources
+before publishing, or exclude their entire section.
+
+To keep any other section private, open its options in Compose and check
+**Keep this section private**. This applies to the section's older issues too.
+The CLI's repeatable `--private-section` flag provides the same exclusion for a
+particular build.
 
 Rebuild and redeploy after disabling Public page or changing privacy settings.
 Removing a section also removes it from the public view of retained issues.

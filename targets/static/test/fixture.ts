@@ -2,6 +2,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { openDatabase } from '../../node/src/db/database.js';
 import { NodeBrewStorage } from '../../node/src/ports/brew-storage.js';
+import { FeedService } from '../../node/src/services/feed-service.js';
 import type {
   BrewSnapshotItem,
   BrewSnapshotSection,
@@ -63,7 +64,11 @@ const section = (
   eligibleItems: items.length,
   items,
 });
-export function createStaticFixture(filename: string, remoteImage = false) {
+export function createStaticFixture(
+  filename: string,
+  remoteImage = false,
+  privateEmailFeed = false,
+) {
   const database = openDatabase(filename),
     storage = new NodeBrewStorage(database);
   try {
@@ -129,6 +134,16 @@ export function createStaticFixture(filename: string, remoteImage = false) {
       section('letters', 'vaultsaffron private section', [letter], 'grid'),
       section('engineering', 'Engineering', engineering, 'headlines'),
     ];
+    if (privateEmailFeed) {
+      database.sqlite
+        .prepare(
+          "INSERT INTO feeds(id,url,title,kind) VALUES(10,'https://example.test/private-email.xml','vaultsaffron email feed','rss')",
+        )
+        .run();
+      sections[0]!.items.push(
+        story(10, 10, 'vaultsaffron secret RSS newsletter', 'vaultsaffron email feed'),
+      );
+    }
     const configId = storage.createComposition({
       name: 'Morning',
       enabled: true,
@@ -186,6 +201,11 @@ export function createStaticFixture(filename: string, remoteImage = false) {
           sections: [section('private', 'vaultsaffron private title', [letter])],
         }),
       );
+    if (privateEmailFeed) {
+      const feeds = new FeedService(database);
+      feeds.markPrivateNewsletter(10);
+      feeds.deleteFeed(10);
+    }
     return { configId, privateId };
   } finally {
     database.close();
@@ -203,6 +223,10 @@ export const fixtureOptions = (directory: string) => ({
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const options = fixtureOptions(path.resolve(process.argv[2]!));
-  createStaticFixture(options.database, process.argv.includes('--remote-images'));
+  createStaticFixture(
+    options.database,
+    process.argv.includes('--remote-images'),
+    process.argv.includes('--private-email-feed'),
+  );
   process.stdout.write(JSON.stringify(options));
 }

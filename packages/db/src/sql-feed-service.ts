@@ -4,13 +4,17 @@ import type { FeedSummary, FolderSummary } from '../../core/src/types/api.js';
 import { createFeedDiscovery } from '../../core/src/feed-discovery.js';
 import type { AsyncSqlStorage } from './async-storage.js';
 import { libraryRevision } from './async-storage.js';
+import { privateNewsletterSql, markPrivateNewsletterSql } from './feed-privacy.js';
 
-type FeedRow = Omit<FeedSummary, 'lastFetchedAt' | 'failingSince' | 'healthWarning'> & {
+type FeedRow = Omit<
+  FeedSummary,
+  'lastFetchedAt' | 'failingSince' | 'healthWarning' | 'privateNewsletter'
+> & {
+  privateNewsletter: number;
   lastFetchedAt: number | null;
   failingSince: number | null;
 };
-const columns =
-  'id,folder_id AS folderId,url,site_url AS siteUrl,title,description,fetch_interval_minutes AS fetchIntervalMinutes,retention_days AS retentionDays,last_fetched_at AS lastFetchedAt,last_status AS lastStatus,consecutive_failures AS consecutiveFailures,failing_since AS failingSince';
+const columns = `id,folder_id AS folderId,url,site_url AS siteUrl,title,description,fetch_interval_minutes AS fetchIntervalMinutes,retention_days AS retentionDays,last_fetched_at AS lastFetchedAt,last_status AS lastStatus,consecutive_failures AS consecutiveFailures,failing_since AS failingSince,${privateNewsletterSql('feeds')} AS privateNewsletter`;
 export class SqlFeeds<Statement> implements FeedApiPort {
   private discovery;
   constructor(
@@ -22,8 +26,10 @@ export class SqlFeeds<Statement> implements FeedApiPort {
     this.discovery = createFeedDiscovery({ parse: (body) => parser.parse(body) }, fetcher);
   }
   private summarize(row: FeedRow): FeedSummary {
+    const { privateNewsletter, ...rest } = row;
     return {
-      ...row,
+      ...rest,
+      ...(privateNewsletter ? { privateNewsletter: true } : {}),
       lastFetchedAt: row.lastFetchedAt === null ? null : new Date(row.lastFetchedAt).toISOString(),
       failingSince: row.failingSince === null ? null : new Date(row.failingSince).toISOString(),
       healthWarning:
@@ -51,7 +57,7 @@ export class SqlFeeds<Statement> implements FeedApiPort {
   async prepareAdd(url: string, folderId: number | null = null) {
     return { result: await this.discovery.prepare(url), folderId };
   }
-  async add(url: string, folderId: number | null = null) {
+  async add(url: string, folderId: number | null = null, privateNewsletter = false) {
     const prepared = (await this.prepareAdd(url, folderId)).result;
     if (
       folderId !== null &&
@@ -69,9 +75,25 @@ export class SqlFeeds<Statement> implements FeedApiPort {
           folderId,
         ],
       ),
+      ...(privateNewsletter
+        ? [
+            this.storage.statement(
+              `INSERT INTO settings(key,value) SELECT 'newsletter_privacy:feed:'||id,json_object('urls',json_array(url)) FROM feeds WHERE url=? ON CONFLICT(key) DO NOTHING`,
+              [prepared.candidate.url],
+            ),
+          ]
+        : []),
       libraryRevision(this.storage),
     ]);
     return (await this.get(result[0]!.results[0]!.id))!;
+  }
+  async markPrivateNewsletter(id: number) {
+    if (!Number.isSafeInteger(id) || id < 1) return undefined;
+    await this.storage.batch([
+      this.storage.statement(markPrivateNewsletterSql, [id, id, id]),
+      libraryRevision(this.storage),
+    ]);
+    return this.get(id);
   }
   async renameFeed(id: number, title: string, folderId?: number | null) {
     if (!Number.isSafeInteger(id) || id < 1) return undefined;

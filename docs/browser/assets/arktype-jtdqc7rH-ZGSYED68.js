@@ -1,1 +1,0 @@
-import{i as e}from"./index-Zo1L82D1.js";function t(){return(t,n)=>t[e(n)===`output`?`out`:`in`].toJsonSchema(n)}export{t as default};

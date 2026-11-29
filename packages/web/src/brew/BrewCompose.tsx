@@ -10,7 +10,15 @@ import type {
 } from '@brew/core/types/brew';
 import type { ReaderNavigation, TagSummary } from '@brew/core/types/api';
 import { newBrewSection, sectionWithSources } from '@brew/core/composition-model';
-import { Button, Chip, IconButton, Input, SegmentedControl, Toggle } from '../components/controls';
+import {
+  Button,
+  Chip,
+  IconButton,
+  Input,
+  SegmentedControl,
+  Toggle,
+  Checkbox,
+} from '../components/controls';
 import { SectionCard, SentenceToken, Stepper, Select, TopBar } from '../components/patterns';
 import { ModalSheet } from '../components/Sheet';
 import { Icon } from '../components/Icon';
@@ -102,9 +110,13 @@ function ComposeEditor({ initial, ...props }: Props & { initial: BrewConfig }) {
   });
   const active = draft.sections.find((section) => section.id === expanded);
   const alternateParams = new URLSearchParams();
-  if (expanded && initial.sections.some((section) => section.id === expanded)) alternateParams.set('section', expanded);
+  if (expanded && initial.sections.some((section) => section.id === expanded))
+    alternateParams.set('section', expanded);
   if (sheet) alternateParams.set('sheet', sheet);
-  usePageAlternates(`/b/${props.id}/compose${alternateParams.size ? `?${alternateParams}` : ''}`, 'Saved Compose configuration');
+  usePageAlternates(
+    `/b/${props.id}/compose${alternateParams.size ? `?${alternateParams}` : ''}`,
+    'Saved Compose configuration',
+  );
   const url = (section: string | null, nextSheet: string | null) => {
     const value = new URL(location.href);
     if (section) value.searchParams.set('section', section);
@@ -480,7 +492,12 @@ function ComposeEditor({ initial, ...props }: Props & { initial: BrewConfig }) {
                         {!capabilities.data?.ai.configured && (
                           <p className="compose-gate">
                             <Badge tone="locked">Set up AI</Badge>
-                            <a className="brew-compact-control" href={agentPageHref('/settings/runs#setup-briefs')}>Set up</a>
+                            <a
+                              className="brew-compact-control"
+                              href={agentPageHref('/settings/runs#setup-briefs')}
+                            >
+                              Set up
+                            </a>
                           </p>
                         )}
                       </div>
@@ -650,6 +667,17 @@ function ComposeEditor({ initial, ...props }: Props & { initial: BrewConfig }) {
         }}
       >
         <div className="compose-section-options">
+          <Checkbox
+            label="Keep this section private"
+            checked={!!active?.private}
+            onChange={(event) => {
+              if (active) sectionUpdate(active.id, { private: event.target.checked });
+            }}
+          />
+          <p className="compose-caption">
+            Excluded from all public copies, including older issues. Newsletter sources are always
+            private.
+          </p>
           <fieldset>
             <legend>Only include on these days</legend>
             <p>Leave every day unselected to include this section every day.</p>

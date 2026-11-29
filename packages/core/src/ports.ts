@@ -147,6 +147,7 @@ export interface BrewItemQuery {
   limit?: number;
 }
 export interface BrewCandidate extends ArticleContext {
+  privateNewsletter?: boolean;
   newsletter?: { cleaning: import('./types/newsletters.js').NewsletterCleaning | null };
   summaryHtml: string | null;
   imageUrl: string | null;

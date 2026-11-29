@@ -62,7 +62,7 @@ test('discovery and Cancel make no writes; library tabs filter and preserve sect
   await fixture.sheet.getByRole('radio', { name: 'Folders', exact: true }).click();
   await expect(fixture.sheet.getByRole('checkbox', { name: 'Design', exact: true })).toBeChecked();
   await fixture.sheet.getByLabel('Filter folders', { exact: true }).fill('Engineering');
-  await expect(fixture.sheet.getByRole('checkbox')).toHaveCount(3); // two discovery results and one matching folder
+  await expect(fixture.sheet.getByRole('checkbox')).toHaveCount(5); // two feeds, their privacy controls and one matching folder
   await fixture.sheet.getByRole('radio', { name: 'Newsletters', exact: true }).click();
   await expect(
     fixture.sheet.getByRole('checkbox', { name: 'All newsletter senders' }),

@@ -96,6 +96,7 @@ export class BrowserApi {
     this.services = {
       capabilities: (): Capabilities => ({
         mode: 'browser',
+        feedPrivacy: true,
         fetch: 'relay',
         fetchConfigured: fetching.status().configured,
         backgroundFetch: { kind: 'while-open', everyMinutes: 1 },

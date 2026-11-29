@@ -35,7 +35,8 @@ import { useSenderActions } from './newsletters/useSenderActions';
 import { SenderActions, SenderChangeReview } from './newsletters/SenderActions';
 
 const newsletterHref = (route: NewsletterLocation) => agentPageHref(baseNewsletterHref(route));
-const newsletterListHref = (route: NewsletterLocation) => agentPageHref(baseNewsletterListHref(route));
+const newsletterListHref = (route: NewsletterLocation) =>
+  agentPageHref(baseNewsletterListHref(route));
 type Location = NewsletterLocation;
 const currentLocation = () => newsletterLocation(new URL(location.href));
 const mailDescriptions: Record<NonNullable<Capabilities['inboundMail']>, string> = {
@@ -43,7 +44,8 @@ const mailDescriptions: Record<NonNullable<Capabilities['inboundMail']>, string>
     'Subscribe to newsletters with this address. Mail arrives through Cloudflare Email Routing.',
   imap: 'Subscribe to newsletters with this address. Brew checks your dedicated mailbox.',
   webhook: 'Subscribe to newsletters with this address. Your mail provider forwards letters here.',
-  'email-to-feed': 'Subscribe to your private email-to-feed URL through Add source.',
+  'email-to-feed':
+    'Add your email-to-feed URL as a private newsletter. It stays out of published Brews.',
 };
 
 export function NewslettersPage() {
@@ -418,9 +420,18 @@ export function NewslettersPage() {
                         ? 'Needs a feed URL'
                         : 'Needs mail add-on'}
                 </Badge>
-                <button className="brew-compact-control" onClick={() => setGmail(true)}>Forward from Gmail</button>
+                <button className="brew-compact-control" onClick={() => setGmail(true)}>
+                  Forward from Gmail
+                </button>
               </div>
-              {!address && <a href="/settings/runs#setup-newsletters">Set up mail</a>}
+              {!address &&
+                (mechanism === 'email-to-feed' && caps.data?.feedPrivacy ? (
+                  <a href={agentPageHref('/feeds?privateNewsletter=1')}>
+                    Add a private newsletter feed
+                  </a>
+                ) : (
+                  <a href="/settings/runs#setup-newsletters">Set up mail</a>
+                ))}
               {(mailbox.isError || caps.isError) && (
                 <button
                   onClick={() => {

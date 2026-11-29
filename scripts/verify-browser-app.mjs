@@ -303,6 +303,36 @@ try {
       assert.equal((await api(page, '/api/capabilities')).value.fetchConfigured, false);
       report.checks.push('accessible relay setup, redaction, saved-token retention and disconnect');
       await page.getByRole('button', { name: 'Close setup guide', exact: true }).click();
+      const privacyFeed = (await api(page, '/api/feeds')).value[0];
+      await page.goto(origin + prefix + '#/feeds');
+      await page
+        .getByRole('article', { name: privacyFeed.title, exact: true })
+        .getByRole('button', { name: `More actions for feed ${privacyFeed.title}`, exact: true })
+        .click();
+      await page
+        .getByRole('dialog', { name: 'Feed actions', exact: true })
+        .getByRole('button', { name: 'Keep as private newsletter', exact: true })
+        .click();
+      await expect(
+        page.getByRole('status').filter({ hasText: 'is a private newsletter' }),
+      ).toBeVisible();
+      await page.reload();
+      await expect(
+        page.getByRole('article', { name: privacyFeed.title, exact: true }),
+      ).toBeVisible();
+      assert.equal(
+        (await api(page, '/api/feeds')).value.find((feed) => feed.id === privacyFeed.id)
+          .privateNewsletter,
+        true,
+      );
+      await page.goto(origin + prefix + '#/settings/runs');
+      await expect(
+        page.getByRole('button', { name: 'Export .brew file', exact: true }),
+      ).toBeVisible();
+      report.checks.push('real browser owner privacy classification survives reload');
+      await page
+        .locator('.runs-transfer img')
+        .evaluateAll((images) => Promise.all(images.map((image) => image.decode())));
       const transferGeometry = await page.locator('.runs-transfer button').evaluateAll((buttons) =>
         buttons.map((button) => {
           const box = button.getBoundingClientRect(),
@@ -400,6 +430,9 @@ try {
       for await (const chunk of await downloaded.createReadStream()) archiveChunks.push(chunk);
       const archive = Buffer.concat(archiveChunks);
       const native = await inspectNodeArchive(archive);
+      const settings = native.rows.tables.find((table) => table.name === 'settings');
+      const privacyKey = 'newsletter_privacy:feed:' + privacyFeed.id;
+      assert(settings.rows.some((row) => row[settings.columns.indexOf('key')] === privacyKey));
       assert.equal(native.manifest.source, 'browser');
       assert.equal(native.manifest.version, 2);
       assert(native.manifest.clientState);
@@ -508,6 +541,14 @@ try {
         transferResult.getByRole('button', { name: 'Undo import', exact: true }),
       ).toBeVisible();
       await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+      assert.equal(
+        (await api(page, '/api/feeds')).value.find((feed) => feed.id === privacyFeed.id)
+          .privateNewsletter,
+        true,
+      );
+      report.checks.push(
+        'private source identity crosses the actual browser archive download and replacement',
+      );
       const applied = await page.evaluate(
         (keys) => ({
           values: keys.map((key) => localStorage.getItem(key)),

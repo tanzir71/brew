@@ -1,5 +1,5 @@
 import { documented, response, errors, jsonBody, pathId } from '../openapi.js';
-import { str, int, id, nullable, array, object, ref } from '../openapi-schemas.js';
+import { str, int, id, bool, nullable, array, object, ref } from '../openapi-schemas.js';
 import type { Hono } from 'hono';
 import type { ApiServices } from '../ports.js';
 import { body, errorMessage, json, requiredText } from '../http.js';
@@ -39,17 +39,22 @@ export function registerFeedRoutes(
   app.post(
     '/api/feeds',
     documented('Feeds', 'Subscribe to a feed', {
-      requestBody: jsonBody(object({ url: str, folderId: nullable(id) }, ['url'])),
+      requestBody: jsonBody(
+        object({ url: str, folderId: nullable(id), privateNewsletter: bool }, ['url']),
+      ),
       responses: { 201: response(ref('Feed'), 'Subscription created'), ...errors(400, 409) },
     }),
     async (c) => {
       try {
         const input = await body(c);
+        if (input?.privateNewsletter !== undefined && typeof input.privateNewsletter !== 'boolean')
+          throw new Error('Choose whether this is a private email-to-feed newsletter.');
         return json(
           c,
           await service.add(
             requiredText(input?.url, 'url'),
             typeof input?.folderId === 'number' ? input.folderId : null,
+            input?.privateNewsletter === true,
           ),
           201,
         );
@@ -60,6 +65,24 @@ export function registerFeedRoutes(
           { error: message.includes('UNIQUE constraint') ? 'Feed already exists' : message },
           message.includes('UNIQUE constraint') ? 409 : 400,
         );
+      }
+    },
+  );
+
+  app.post(
+    '/api/feeds/:id/private-newsletter',
+    documented('Feeds', 'Identify a private email-to-feed newsletter', {
+      parameters: [pathId],
+      description:
+        'Excludes this source from all public copies, including frozen history. Classification is retained after deleting or re-adding the source. It does not change reading, fetching or native mail delivery.',
+      responses: { 200: response(ref('Feed')), ...errors(400, 404) },
+    }),
+    async (c) => {
+      try {
+        const feed = await service.markPrivateNewsletter(Number(c.req.param('id')));
+        return feed ? json(c, feed) : json(c, { error: 'Feed not found' }, 404);
+      } catch {
+        return json(c, { error: 'Could not save newsletter privacy. Retry.' }, 400);
       }
     },
   );

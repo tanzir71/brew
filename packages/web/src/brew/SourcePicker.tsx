@@ -73,9 +73,14 @@ export function SourcePicker({
   const [notice, setNotice] = useState('');
   const [working, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [privateUrls, setPrivateUrls] = useState<Set<string>>(() => new Set());
   const [browserSearches] = useState(localSearches);
   const urlRef = useRef<HTMLInputElement>(null);
-  useWebMcpSurface(urlRef, { names: ['add_feed'], urls: candidates.map((feed) => feed.url) }, tab === 'Feeds' && candidates.length > 0);
+  useWebMcpSurface(
+    urlRef,
+    { names: ['add_feed'], urls: candidates.map((feed) => feed.url) },
+    tab === 'Feeds' && candidates.length > 0,
+  );
   const initialSourceKeys = useRef(new Set(section.sources.map(key)));
   const alive = useRef(true);
   useEffect(() => {
@@ -223,6 +228,10 @@ export function SourcePicker({
   const opml = useOpmlImport(owner);
   const busy = working || owner.busy || opml.preparing;
   const apply = async () => {
+    if (privateUrls.size && !caps.data?.feedPrivacy) {
+      setError('Newsletter privacy needs setup before adding these sources.');
+      return;
+    }
     setBusy(true);
     setError('');
     const next = [...selected];
@@ -236,7 +245,10 @@ export function SourcePicker({
           const response = await fetch('/api/feeds', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ url: candidate.url }),
+            body: JSON.stringify({
+              url: candidate.url,
+              privateNewsletter: privateUrls.has(candidate.url),
+            }),
           });
           if (response.status === 409) {
             library = await composeJson<FeedSummary[]>('/api/feeds');
@@ -254,6 +266,17 @@ export function SourcePicker({
         }
         next.push({ kind: 'feed', id: feed.id });
         completedUrls.add(candidate.url);
+      }
+      for (const source of next) {
+        if (source.kind !== 'feed') continue;
+        const feed = library.find((value) => value.id === source.id);
+        if (feed && privateUrls.has(feed.url) && !feed.privateNewsletter) {
+          const saved = await composeJson<FeedSummary>(`/api/feeds/${feed.id}/private-newsletter`, {
+            method: 'POST',
+          });
+          if (!saved.privateNewsletter) throw new Error('Newsletter privacy was not saved. Retry.');
+          library = library.map((value) => (value.id === saved.id ? saved : value));
+        }
       }
       for (const search of selectedSearches) {
         const saved = await composeJson<SavedSourceSearch>('/api/sources/searches', {
@@ -296,7 +319,9 @@ export function SourcePicker({
       ? (feeds.data ?? []).map((feed) => ({
           id: `feed:${feed.id}`,
           name: feed.title,
-          caption: folders.data?.find((folder) => folder.id === feed.folderId)?.title,
+          caption: feed.privateNewsletter
+            ? 'Private newsletter'
+            : folders.data?.find((folder) => folder.id === feed.folderId)?.title,
           source: { kind: 'feed', id: feed.id },
         }))
       : tab === 'Folders'
@@ -489,6 +514,30 @@ export function SourcePicker({
                         </>
                       }
                     />
+                    <div className="source-privacy">
+                      <Checkbox
+                        label="Private email-to-feed newsletter"
+                        aria-label={`Private email-to-feed newsletter · ${candidate.title}`}
+                        checked={!!existing?.privateNewsletter || privateUrls.has(candidate.url)}
+                        disabled={busy || !caps.data?.feedPrivacy || !!existing?.privateNewsletter}
+                        onChange={(event) => {
+                          if (event.target.checked) chooseCandidate(candidate, true);
+                          setPrivateUrls((current) => {
+                            const next = new Set(current);
+                            if (event.target.checked) next.add(candidate.url);
+                            else next.delete(candidate.url);
+                            return next;
+                          });
+                        }}
+                      />
+                      <small>Excluded from public Brews, including older issues.</small>
+                      {!caps.data?.feedPrivacy && (
+                        <>
+                          <Badge tone="warning">Needs setup</Badge>
+                          <a href="/settings/runs#setup-newsletters">Set up privacy labels</a>
+                        </>
+                      )}
+                    </div>
                   </div>
                 );
               })}

@@ -32,7 +32,9 @@ async function run(args) {
     );
   });
 }
-const options = JSON.parse(await run(['--import', 'tsx', 'targets/static/test/fixture.ts', root]));
+const options = JSON.parse(
+  await run(['--import', 'tsx', 'targets/static/test/fixture.ts', root, '--private-email-feed']),
+);
 await run([
   'packages/cli/bin/brew-reader.mjs',
   'publish',

@@ -92,6 +92,26 @@
   border-top: 1px solid var(--brew-border-default);
   border-bottom: 0;
 }
+.source-privacy {
+  padding: 0 14px 12px;
+}
+.source-candidate .source-privacy .brew-checkbox-label {
+  padding: 0;
+  min-height: 24px;
+  gap: 8px;
+}
+.source-privacy > small,
+.source-privacy > a {
+  display: block;
+  margin-left: 24px;
+  font: 400 12px/16px var(--brew-font-ui);
+  color: var(--brew-text-caption);
+}
+.source-privacy > a {
+  color: var(--brew-accent-default);
+  min-height: 24px;
+  padding-top: 4px;
+}
 .source-candidate .brew-checkbox-label {
   padding: 11px 14px;
   min-height: 56px;

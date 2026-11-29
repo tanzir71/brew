@@ -21,7 +21,7 @@ import { usePageAlternates } from './hooks/usePageAlternates';
 import { useOwnerActions } from './hooks/useOwnerActions';
 import { OwnerActionUi } from './components/OwnerActionUi';
 import { ModalSheet } from './components/Sheet';
-import { Button, IconButton, Input } from './components/controls';
+import { Button, IconButton, Input, Checkbox } from './components/controls';
 import { Icon } from './components/Icon';
 import { articleDom } from './articleDom';
 import { Badge } from './components/Badge';
@@ -164,9 +164,16 @@ export function FeedManager() {
   const [route, setRoute] = useState(currentLocation);
   const { section } = route;
   const [url, setUrl] = useState('');
+  const [privateNewsletter, setPrivateNewsletter] = useState(
+    () => new URLSearchParams(location.search).get('privateNewsletter') === '1',
+  );
   const [candidates, setCandidates] = useState<FeedCandidate[]>([]);
   const feedInput = useRef<HTMLInputElement>(null);
-  useWebMcpSurface(feedInput, { names: ['add_feed'], urls: candidates.map((feed) => feed.url) }, candidates.length > 0);
+  useWebMcpSurface(
+    feedInput,
+    { names: ['add_feed'], urls: candidates.map((feed) => feed.url) },
+    candidates.length > 0,
+  );
   const [folderId, setFolderId] = useState<number | null>(null);
   const [folderTitle, setFolderTitle] = useState('');
   const [working, setBusy] = useState(false);
@@ -554,6 +561,40 @@ export function FeedManager() {
                     <>
                       <Button
                         variant="secondary"
+                        disabled={
+                          busy || !capabilities.data?.feedPrivacy || !!menu.feed.privateNewsletter
+                        }
+                        onClick={() => {
+                          const feed = menu.feed;
+                          setMenu(null);
+                          void run(async () => {
+                            const saved = await api<FeedSummary>(
+                              `/api/feeds/${feed.id}/private-newsletter`,
+                              { method: 'POST' },
+                            );
+                            if (!saved.privateNewsletter)
+                              throw new Error('Newsletter privacy was not saved. Retry.');
+                            upsert('source-feeds', saved);
+                            changed();
+                            return `“${saved.title}” is a private newsletter. Rebuild published copies to remove its past issues.`;
+                          });
+                        }}
+                      >
+                        {menu.feed.privateNewsletter
+                          ? 'Private newsletter'
+                          : 'Keep as private newsletter'}
+                      </Button>
+                      <p className="text-xs text-soft">
+                        Newsletter privacy is retained if you delete or re-add this source.
+                      </p>
+                      {!capabilities.data?.feedPrivacy && (
+                        <>
+                          <Badge tone="warning">Needs setup</Badge>
+                          <a href="/settings/runs#setup-newsletters">Set up privacy labels</a>
+                        </>
+                      )}
+                      <Button
+                        variant="secondary"
                         onClick={() => startEdit({ kind: 'retention', feed: menu.feed })}
                       >
                         Retention
@@ -603,7 +644,9 @@ export function FeedManager() {
       )}
       <OwnerActionUi
         action={owner}
-        handlesUndoFocus={owner.receipt?.kind === 'delete_feed' || owner.receipt?.kind === 'delete_folder'}
+        handlesUndoFocus={
+          owner.receipt?.kind === 'delete_feed' || owner.receipt?.kind === 'delete_folder'
+        }
         returnFocusRef={owner.intent?.request.kind === 'import_opml' ? undefined : dialogReturn}
       >
         {opml.preview && <OpmlImportReview name={opml.preview.name} data={opml.preview.data} />}
@@ -913,6 +956,23 @@ export function FeedManager() {
             Find feed
           </Button>
         </form>
+        <div className="mt-3 text-sm">
+          <Checkbox
+            label="Private email-to-feed newsletter"
+            checked={privateNewsletter}
+            disabled={busy || !capabilities.data?.feedPrivacy}
+            onChange={(event) => setPrivateNewsletter(event.target.checked)}
+          />
+          <p className="mt-1 text-xs text-soft">
+            Newsletter sources stay out of public copies, including older issues.
+          </p>
+          {!capabilities.data?.feedPrivacy && (
+            <>
+              <Badge tone="warning">Needs setup</Badge>
+              <a href="/settings/runs#setup-newsletters">Set up privacy labels</a>
+            </>
+          )}
+        </div>
         {results}
         <OpmlImportFeedback flow={opml} />
         {loadFeedback}
@@ -922,13 +982,13 @@ export function FeedManager() {
             {candidates.map((candidate) => (
               <button
                 key={candidate.url}
-                disabled={busy}
+                disabled={busy || (privateNewsletter && !capabilities.data?.feedPrivacy)}
                 onClick={() =>
                   void run(async () => {
                     await client.cancelQueries({ queryKey: ['source-feeds'] });
                     const row = await api<FeedSummary>('/api/feeds', {
                       method: 'POST',
-                      body: JSON.stringify({ url: candidate.url, folderId }),
+                      body: JSON.stringify({ url: candidate.url, folderId, privateNewsletter }),
                     });
                     upsert('source-feeds', row);
                     setCandidates([]);
@@ -980,7 +1040,7 @@ export function FeedManager() {
                 data-brew-kind="feed"
                 className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-surface px-5 py-4"
               >
-                <div className="min-w-0 flex-1">
+                <div className="min-w-0 basis-full sm:basis-auto sm:flex-1">
                   <h2 className="font-medium break-words">
                     <a href={`/feed/${feed.id}`} className="inline-flex min-h-6 items-center">
                       {feed.title}

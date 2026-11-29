@@ -144,6 +144,7 @@ export function createCloudflareWorker<E extends CloudflareWorkerEnv = Cloudflar
         ai: { available: [], configured: false },
         readState: 'server',
         publicCopy: false,
+        feedPrivacy: true,
         outputs: { twins: true, feed: true, webhook: true },
         actions: { undo: true },
         limits: { maxFetchesPerRun: network.limit },

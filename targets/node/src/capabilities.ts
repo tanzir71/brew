@@ -15,6 +15,7 @@ export function nodeCapabilities(): Capabilities {
     ai: { available: [], configured: false },
     readState: 'server',
     publicCopy: true,
+    feedPrivacy: true,
     outputs: { twins: true, feed: true, webhook: true },
     actions: { undo: true },
   };

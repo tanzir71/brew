@@ -13,6 +13,7 @@ import type { SqlQuery } from './reader-queries.js';
 
 const fields = [
   'feedKind',
+  'privateNewsletter',
   'cleaningJson',
   'id',
   'title',

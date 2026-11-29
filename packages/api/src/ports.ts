@@ -56,7 +56,8 @@ export interface FeedApiPort {
   listFeeds(): MaybePromise<FeedSummary[]>;
   listFolders(): MaybePromise<FolderSummary[]>;
   discover(url: string): Promise<FeedCandidate[]>;
-  add(url: string, folderId: number | null): Promise<FeedSummary>;
+  add(url: string, folderId: number | null, privateNewsletter?: boolean): Promise<FeedSummary>;
+  markPrivateNewsletter(id: number): MaybePromise<FeedSummary | undefined>;
   renameFeed(
     id: number,
     title: string,
